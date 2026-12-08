@@ -228,6 +228,16 @@
   .row .bar{height:14px}
   .hostplay .timer{font-weight:800}
   @media(prefers-reduced-motion:reduce){#bokeh span,.brain,.gbadge.xl{animation:none}}
+  /* number orbit */
+  .orbit{position:relative;width:min(92vw,440px);aspect-ratio:1;margin:0 auto;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.05),transparent 70%)}
+  .oring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;border:1.5px solid rgba(255,255,255,.13);box-shadow:0 0 18px rgba(255,255,255,.04)}
+  html[data-theme=light] .oring{border-color:rgba(40,40,120,.18)}
+  .onum{position:absolute;transform:translate(-50%,-50%);width:clamp(34px,10vw,46px);height:clamp(34px,10vw,46px);border:0;border-radius:50%;background:transparent;color:var(--fg);font:inherit;font-weight:800;font-size:clamp(15px,4.6vw,21px);padding:0;touch-action:manipulation;animation:ofade .5s ease-out both;transition:color .2s,opacity .3s,transform .2s}
+  .onum:active{transform:translate(-50%,-50%) scale(.85)}
+  .onum.done{color:var(--gold);opacity:.22;pointer-events:none;transform:translate(-50%,-50%) scale(.8)}
+  .onum.bad{animation:oshake .25s;color:#ff4d5a;outline:0}
+  @keyframes ofade{from{opacity:0;transform:translate(-50%,-50%) scale(.4)}}
+  @keyframes oshake{25%{transform:translate(calc(-50% - 5px),-50%)}75%{transform:translate(calc(-50% + 5px),-50%)}}
 </style>
 </head>
 <body>
@@ -441,9 +451,34 @@ function numGrid(el, c, rev) {
   });
 }
 
+function orbit(el, c) {
+  const COUNTS = [5, 11, 19, 25], RAD = [.11, .235, .355, .465], r = rng(c.seed ^ 0x5eed);
+  const nums = shuf(Array.from({ length: 60 }, (_, i) => i + 1), r);
+  let k = 0, target = 1 + c.s.score;
+  const spots = [];
+  COUNTS.forEach((n, ring) => {
+    const off = r() * Math.PI * 2;
+    for (let j = 0; j < n; j++) {
+      const a = off + (j + (r() - .5) * .45) * Math.PI * 2 / n, rad = RAD[ring] + (r() - .5) * .035;
+      spots.push({ n: nums[k++], x: 50 + Math.cos(a) * rad * 100, y: 50 + Math.sin(a) * rad * 100 });
+    }
+  });
+  el.innerHTML = `<div class="orbit">${[.17, .3, .41].map(q => `<i class="oring" style="width:${q * 200}%;height:${q * 200}%"></i>`).join("")}
+    ${spots.map((p, i) => `<button class="onum ${p.n < target ? "done" : ""}" data-n="${p.n}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%;animation-delay:${(i * 14) % 600}ms">${p.n}</button>`).join("")}</div>`;
+  c.setNext(target);
+  el.querySelector(".orbit").addEventListener("pointerdown", e => {
+    const b = e.target.closest(".onum"); if (!b || !c.active()) return; e.preventDefault();
+    const n = +b.dataset.n;
+    if (n === target) { b.classList.add("done"); target++; c.hit(b); c.setNext(target > 40 ? "✓" : target); if (target > 40) c.finish(); }
+    else if (n > target || !b.classList.contains("done")) c.miss(b);
+  });
+}
+
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
   reverse: { icon: "🔃", c: ["#7f5cff", "#ff4fd8"], name: "Reverse Schulte", blurb: "Find 25 down to 1", hint: "FIND 25 DOWN TO 1", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, true) },
+
+  orbit: { icon: "🌀", c: ["#fbbf24", "#6366f1"], name: "Number Orbit", blurb: "Find 1 to 40 among 60 numbers", hint: "FIND 1 TO 40, IN ORDER. 41 TO 60 ARE DECOYS", dur: 60, penalty: 2000, barMax: 40, stat: p => `${p.found}/40`, time: sec1, mount: orbit },
 
   memory: { icon: "🧩", c: ["#00b4ff", "#4f6bff"], name: "Memory Grid", blurb: "Watch the tiles flash, then tap them", hint: "REMEMBER THE GOLD TILES", dur: 45, penalty: 3000, stat: p => `${p.found} level${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
@@ -612,7 +647,7 @@ const GAMES = {
       start();
     } }
 };
-const GAME_ORDER = ["schulte", "reverse", "memory", "stroop", "math", "odd", "seq", "word", "reaction"];
+const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "stroop", "math", "odd", "seq", "word", "reaction"];
 const gameOf = r => GAMES[(r && r.game) || "schulte"] || GAMES.schulte;
 function paintGame(G) { const st = document.documentElement.style; if (st.getPropertyValue("--g1") !== G.c[0]) { st.setProperty("--g1", G.c[0]); st.setProperty("--g2", G.c[1]); } }
 const gBadge = (G, cls = "gbadge") => `<span class="${cls}" style="--a:${G.c[0]};--b:${G.c[1]}">${G.icon}</span>`;

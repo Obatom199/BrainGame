@@ -4,7 +4,7 @@ Live multiplayer brain games for a room of people. The host picks a game, everyo
 
 ## Games
 
-Schulte Table, Reverse Schulte, Memory Grid, Stroop Test, Math Sprint, Odd One Out, Number Sequence, Word Unscramble (Everyday words, Bible characters, Nigerian leaders) and Reaction Time.
+Schulte Table, Reverse Schulte, Number Orbit (find 1 to 40 among 60), Memory Grid, Stroop Test, Math Sprint, Odd One Out, Number Sequence, Word Unscramble (Everyday words, Bible characters, Nigerian leaders) and Reaction Time.
 
 ## How to run a session
 
