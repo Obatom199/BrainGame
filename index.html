@@ -2,9 +2,21 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A0%3C/text%3E%3C/svg%3E">
-<title>Brain Game</title>
+<title>BrainGame: Live Brain Games for Groups, Free on Any Phone</title>
+<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. 10 games, free, no signup, no install.">
+<link rel="canonical" href="https://obatom199.github.io/BrainGame/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="BrainGame">
+<meta property="og:title" content="BrainGame: Live Brain Games for Groups">
+<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 10 games, free, no signup.">
+<meta property="og:url" content="https://obatom199.github.io/BrainGame/">
+<meta property="og:image" content="https://obatom199.github.io/BrainGame/assets/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="BrainGame: Live Brain Games for Groups">
+<meta name="twitter:description" content="Host a room, share the code, and everyone plays on their phone at the same time.">
+<meta name="twitter:image" content="https://obatom199.github.io/BrainGame/assets/og.jpg">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap" rel="stylesheet">
 <script>
   // Supabase project 'quiz game'. The URL and anon key are public by design.
@@ -238,12 +250,55 @@
   .onum.bad{animation:oshake .25s;color:#ff4d5a;outline:0}
   @keyframes ofade{from{opacity:0;transform:translate(-50%,-50%) scale(.4)}}
   @keyframes oshake{25%{transform:translate(calc(-50% - 5px),-50%)}75%{transform:translate(calc(-50% + 5px),-50%)}}
+  /* ===== front page + brand ===== */
+  html,body{touch-action:manipulation}
+  #tools button{width:auto;min-width:40px;padding:0 11px;display:flex;align-items:center;gap:6px;font:inherit;font-weight:700;font-size:1rem}
+  @media(min-width:700px){#tools button[data-l]::after{content:attr(data-l);font-size:.8rem;color:var(--muted)}}
+  .brandbar{position:fixed;top:10px;left:12px;z-index:8;display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--fg);height:40px}
+  .brandbar svg{width:34px;height:28px}
+  .brandbar b{font-weight:800;letter-spacing:-.01em;font-size:1.1rem}
+  .front{width:100%;max-width:980px;display:flex;flex-direction:column;gap:64px;text-align:center;align-items:center}
+  .front section{width:100%;display:flex;flex-direction:column;align-items:center;gap:18px}
+  .front h2{font-size:clamp(1.6rem,5vw,2.3rem)}
+  .front h3{margin:0;font-size:1rem;font-weight:800}
+  .hero{gap:16px!important;padding-top:6px}
+  .lead{margin:0;max-width:560px;color:var(--soft);font-weight:500;font-size:1.08rem;line-height:1.5}
+  .cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+  .cta .btn{font-size:1.1rem;padding:16px 30px}
+  .free{margin:0;font-weight:700;color:var(--muted);font-size:.9rem}
+  .usedby{margin:0;font-weight:800;color:var(--gold);font-size:.9rem}
+  .steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;width:100%}
+  .steps li{padding:20px 18px;border-radius:20px;background:var(--panel);border:2px solid var(--pb);display:flex;flex-direction:column;align-items:center;gap:6px;backdrop-filter:blur(12px)}
+  .steps p{margin:0;color:var(--soft);font-weight:500;font-size:.95rem;line-height:1.45}
+  .sn{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;font-weight:800;color:#1a1200;background:linear-gradient(#ffe066,#f2a900)}
+  .shots{flex-direction:row!important;align-items:flex-end;justify-content:center;gap:22px!important;flex-wrap:wrap}
+  .shots figure{margin:0;display:flex;flex-direction:column;gap:8px;align-items:center}
+  .shots img{display:block;height:auto;border-radius:16px;border:2px solid var(--pb);box-shadow:0 24px 50px -18px rgba(0,0,0,.7)}
+  .shots figure:first-child{flex:1 1 560px;max-width:620px}.shots figure:first-child img{width:100%}
+  .shots .ph img{width:200px}
+  .shots figcaption{color:var(--muted);font-weight:700;font-size:.8rem}
+  .ggrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;width:100%}
+  .gtile{padding:16px 12px;border-radius:18px;background:var(--panel);border:2px solid var(--pb);display:flex;flex-direction:column;align-items:center;gap:6px}
+  .gtile p{margin:0;color:var(--muted);font-weight:600;font-size:.82rem;line-height:1.3}
+  .use{justify-content:center;margin:0!important}
+  .faq{width:100%;max-width:700px;display:flex;flex-direction:column;gap:10px;text-align:left}
+  .faq details{border-radius:16px;background:var(--panel);border:2px solid var(--pb);padding:0 18px}
+  .faq summary{cursor:pointer;padding:16px 0;font-weight:800;list-style:none;display:flex;justify-content:space-between;gap:12px}
+  .faq summary::after{content:"+";color:var(--gold);font-size:1.3rem;line-height:1}
+  .faq details[open] summary::after{content:"\2212"}
+  .faq summary::-webkit-details-marker{display:none}
+  .faq p{margin:0 0 16px;color:var(--soft);font-weight:500;line-height:1.5}
+  .foot{display:flex;flex-direction:column;align-items:center;gap:10px;padding-bottom:20px}
+  .foot p{margin:0;color:var(--muted);font-weight:600}
+  .brain.mini{width:64px;animation:none}
+  html:focus-within :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 </style>
 </head>
 <body>
 <div id="bokeh"></div>
-<div id="tools"><button id="tsnd" title="Sound">🔊</button><button id="tthm" title="Theme">🌙</button></div>
+<div id="tools"><button id="tsnd" title="Sound on or off" aria-label="Sound on or off" data-l="Sound">🔊</button><button id="tthm" title="Light or dark theme" aria-label="Light or dark theme" data-l="Theme">🌙</button></div>
 <div id="app"></div>
+<noscript><p style="position:relative;z-index:2;padding:24px;color:#fff;font-family:sans-serif">BrainGame is a free live brain-game party for groups. One person hosts on a big screen, everyone else joins on a phone with a room code. It needs JavaScript, so please turn it on or try another browser.</p></noscript>
 <script>
 (() => {
 "use strict";
@@ -376,6 +431,7 @@ const SB = (() => {
   const ck = r => { if (r.error) throw r.error; return r.data; };
   return {
     async init() { const t0 = Date.now(); const ms = ck(await sb.rpc("st_server_time")); const t1 = Date.now(); offset = Number(ms) - (t0 + t1) / 2; },
+    async stats() { const a = await sb.from("st_rooms").select("code", { count: "exact", head: true }), b = await sb.from("st_players").select("id", { count: "exact", head: true }); return { rooms: a.count || 0, players: b.count || 0 }; },
     async createRoom(code, seed) { ck(await sb.from("st_rooms").insert({ code, seed })); },
     async getRoom(code) { return ck(await sb.from("st_rooms").select("*").eq("code", code).maybeSingle()); },
     async updateRoom(code, patch) { ck(await sb.from("st_rooms").update(patch).eq("code", code)); },
@@ -401,6 +457,7 @@ const Demo = (() => {
   if (bc) bc.onmessage = () => listeners.forEach(f => f());
   return {
     async init() {},
+    async stats() { return null; },
     async createRoom(code, seed) { const d = load(); if (d.rooms[code]) throw new Error("exists"); d.rooms[code] = { code, seed, status: "lobby", start_at: null, duration: 25, game: "schulte", category: null }; save(d); },
     async getRoom(code) { return load().rooms[code] || null; },
     async updateRoom(code, patch) { const d = load(); if (d.rooms[code]) Object.assign(d.rooms[code], patch); save(d); },
@@ -684,6 +741,53 @@ function view(key, html, after) { if (viewKey !== key) { viewKey = key; document
 const setText = (sel, t) => { const e = $(sel); if (e && e.textContent !== String(t)) e.textContent = t; };
 const setHTML = (sel, h) => { const e = $(sel); if (e && e.__h !== h) { e.__h = h; e.innerHTML = h; } };
 
+/* ====================== FRONT PAGE ====================== */
+const brandBar = () => `<a class="brandbar" href="./" aria-label="BrainGame home"><svg viewBox="0 0 130 104" aria-hidden="true"><path d="M22 58C10 54 8 38 20 32C20 18 38 12 48 20C56 10 76 12 80 24C94 20 106 32 100 44C112 50 108 66 96 68C94 80 78 84 70 76C62 86 44 84 42 74C30 80 14 72 22 58Z" fill="#ef4f84"/><circle cx="54" cy="52" r="6" fill="#fff"/><circle cx="76" cy="52" r="6" fill="#fff"/></svg><b>BrainGame</b></a>`;
+const FAQ = [
+  ["Do players need to install anything?", "No. Players open a link or scan the QR code in their phone browser, pick a name and an avatar, and they are in."],
+  ["Is it free? Do I need an account?", "It is free, and nobody needs an account. The host just taps Create game room."],
+  ["What does the host need?", "A laptop or tablet with a browser, ideally connected to a projector or TV so the room can see the room code and the live leaderboard."],
+  ["How many people can play?", "A whole class or hall can join the same room. The big screen shows the top 10 live, and everyone sees their own result on their phone."],
+  ["How long is a round?", "Between 25 and 60 seconds, depending on the game. The host picks a game each round, so you can mix them in any order."],
+  ["How is the winner decided?", "Most correct answers wins. If scores tie, the faster finisher wins, and every mistake adds a small time penalty."]
+];
+function showFront() {
+  view("front", `${brandBar()}
+  <div class="front">
+    <section class="hero">${BRAIN}
+      <h1>HOW FAST DOES<br><span class="gold">YOUR BRAIN THINK?</span></h1>
+      <p class="lead">BrainGame is a live brain-game party for any room. One person hosts on the big screen, everyone else joins on their phone, and you all play the same round at the same time. The fastest brain gets the podium.</p>
+      <div class="cta"><a class="btn" href="?host=1">Host a game</a><button class="btn ghost" id="fj">Join with a code</button></div>
+      <p class="free">Free. No signup. No install. Works on any phone.</p>
+      <p class="usedby" id="stat" hidden></p>
+    </section>
+    <section><h2>How it works</h2>
+      <ol class="steps">
+        <li><span class="sn">1</span><b>Create a room</b><p>The host opens BrainGame on a laptop or projector and taps Create game room.</p></li>
+        <li><span class="sn">2</span><b>Share the code</b><p>Players scan the QR code or type the 4-letter code, then pick a name and an avatar.</p></li>
+        <li><span class="sn">3</span><b>Play live</b><p>The host picks a game. Everyone plays at once and the leaderboard moves in real time.</p></li>
+      </ol>
+    </section>
+    <section class="shots">
+      <figure><img src="assets/host.webp" width="1366" height="800" loading="lazy" alt="The host screen showing the room code, a QR code to join, the players and the game picker"><figcaption>The host screen</figcaption></figure>
+      <figure class="ph"><img src="assets/phone.webp" width="390" height="844" loading="lazy" alt="A player's phone during Number Orbit, with a score, a countdown ring and numbers on rings"><figcaption>A player's phone</figcaption></figure>
+    </section>
+    <section><h2>${GAME_ORDER.length} games in one room</h2>
+      <div class="ggrid">${GAME_ORDER.map(id => `<div class="gtile">${gBadge(GAMES[id])}<h3>${esc(GAMES[id].name)}</h3><p>${esc(GAMES[id].blurb)}</p></div>`).join("")}</div>
+    </section>
+    <section><h2>Good for</h2>
+      <div class="chips use"><span class="chip">Church quiz nights</span><span class="chip">Classroom warm-ups</span><span class="chip">Team icebreakers</span><span class="chip">Family game night</span><span class="chip">Workshops and field days</span></div>
+    </section>
+    <section><h2>Questions</h2>
+      <div class="faq">${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}</div>
+    </section>
+    <footer class="foot">${BRAIN.replace('class="brain"', 'class="brain mini"')}<p><b>BrainGame</b> · Live brain games for groups</p><a class="btn sm" href="?host=1">Host a game</a></footer>
+  </div>`, () => {
+    $("#fj").onclick = () => { viewKey = null; showLanding(); };
+    DB.stats().then(st => { if (st && st.rooms >= 25) { const e = $("#stat"); if (e) { e.hidden = false; e.textContent = `${st.rooms.toLocaleString()} game rooms hosted · ${st.players.toLocaleString()} players joined`; } } }).catch(() => {});
+  });
+}
+
 /* ====================== LANDING + PLAYER ====================== */
 const saved = {
   get(code) { try { return JSON.parse(localStorage.getItem("bg-player-" + code)); } catch { return null; } },
@@ -692,7 +796,7 @@ const saved = {
 
 function showLanding() {
   let av = LS.get("bg-avatar") || AVATARS[Math.floor(Math.random() * AVATARS.length)];
-  view("landing", `
+  view("landing", `${brandBar()}
     <div class="card">
       ${BRAIN}
       <h1>HOW FAST DOES<br><span class="gold">YOUR BRAIN THINK?</span></h1>
@@ -702,6 +806,7 @@ function showLanding() {
       <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
       <button class="btn" id="join">Join game</button>
       <div class="err" id="err"></div>
+      <p class="small">Free. No signup. No install.</p>
       <a class="small" href="?host=1">Host a game</a>
     </div>`, () => {
       const paint = () => document.querySelectorAll(".avb").forEach(b => b.classList.toggle("sel", b.dataset.a === av));
@@ -879,9 +984,9 @@ async function startHost() {
   showHostSetup();
 }
 function showHostSetup(msg) {
-  view("h-setup", `<div class="card">${BRAIN}<h1>HOW FAST DOES<br><span class="gold">YOUR BRAIN THINK?</span></h1>
+  view("h-setup", `${brandBar()}<div class="card">${BRAIN}<h1>HOW FAST DOES<br><span class="gold">YOUR BRAIN THINK?</span></h1>
     <p class="sub">Brain games for the whole room. Everyone plays at the same time.</p>
-    <button class="btn" id="mk">Create game room</button><div class="err" id="err"></div></div>`, () => { $("#mk").onclick = createRoom; });
+    <button class="btn" id="mk">Create game room</button><p class="small">Free. No signup. Players join from their phones.</p><div class="err" id="err"></div></div>`, () => { $("#mk").onclick = createRoom; });
   if (msg) setText("#err", msg);
 }
 async function createRoom() {
@@ -1019,7 +1124,7 @@ async function startRoundFrom() {
       <a class="btn" href="?demo=1${params.has("host") ? "&host=1" : ""}">Try demo mode</a></div>`);
     setText("#em", msg); return;
   }
-  if (params.has("host")) startHost(); else showLanding();
+  if (params.has("host")) startHost(); else if (params.has("room") || params.has("join")) showLanding(); else showFront();
 })();
 })();
 </script>

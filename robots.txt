@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://obatom199.github.io/BrainGame/sitemap.xml
