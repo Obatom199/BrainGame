@@ -126,6 +126,7 @@
   .missed{margin:10px 0 4px}.mchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
   .mchips span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:4px 10px;font-weight:900;letter-spacing:.08em}
   .mchips span small{opacity:.55;font-weight:700;margin-right:6px;text-decoration:line-through}
+  .hintbox{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,200,60,.14);border:1px solid rgba(255,200,60,.4);font-size:.85rem;line-height:1.4;text-align:left}.hintbox .juggle{display:block;margin-top:6px;opacity:.9}.slot.rv{background:#ffb020;color:#2a1a00;animation:wrv .25s ease-out both}
   .wreveal{text-align:center;margin-bottom:6px;animation:wrv .5s ease-out both}.mchips.big span{font-size:1.25rem;padding:6px 14px}
   @keyframes wrv{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
   .wbtns{display:flex;gap:10px;justify-content:center;margin-top:16px}
@@ -585,6 +586,11 @@ function orbit(el, c) {
 
 const scrambleWord = (w, r) => { const a = w.split(""); let out = w; for (let k = 0; k < 8 && out === w; k++) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } out = a.join(""); } return out.split(""); };
 const wordPool = (cat, L) => { let list = WORDLISTS[cat] || WORDLISTS.words; const longer = list.filter(w => w.length >= [0, 6, 7][L]); return longer.length >= 12 ? longer : list; };
+const hintScene = (w, cat) => { const n = w.length, f = w[0], l = w[n - 1], pat = [...w].map((ch, i) => i === 0 || i === n - 1 ? ch : "_").join(" ");
+  const sc = cat === "bible" ? `Picture a Sunday school story. A hero walks in and the name is ${n} letters long: ${pat}. Which story were you hearing?`
+    : cat === "leaders" ? `You are reading a page of Nigerian history. A name sits in bold, ${n} letters long: ${pat}. Whose speech was that?`
+    : `You are at the market with a bag in your hand. The seller whispers a ${n}-letter word: ${pat}. Picture it on the stall.`;
+  return `<b>Try this</b><br>${sc}<br><span class="juggle">Hold three things in your head at once: it starts with <i>${f}</i>, it ends with <i>${l}</i>, it has <i>${n}</i> letters. Now say the first two letters out loud.</span>`; };
 const missedHTML = g => { const m = (g && g.missed) || []; if (g && g.cur && !g.done) m.push(g.cur); const u = [...new Set(m.map(x => x.toUpperCase()))].slice(0, 8); return u.length ? `<div class="missed"><p class="label">Words you missed</p><div class="mchips">${u.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""; };
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
@@ -720,16 +726,17 @@ const GAMES = {
       const L = c.lvl, order = shuf(wordPool(c.cat, L), rng(c.seed));
       c.s.missed = c.s.missed || [];
       const lvl2 = L === 2;
-      let idx = c.s.score, word = "", letters = [], used = [], hinted = false;
+      let idx = c.s.score, word = "", letters = [], used = [], hinted = false, hintOn = false, locked = false;
       const scramble = scrambleWord;
-      function next() { word = order[idx % order.length].toUpperCase(); c.s.cur = word; hinted = false; letters = scramble(word, R(c.seed, 1000 + idx)); used = []; draw(); }
+      function next() { word = order[idx % order.length].toUpperCase(); c.s.cur = word; hinted = false; hintOn = false; letters = scramble(word, R(c.seed, 1000 + idx)); used = []; draw(); }
       function draw() {
         el.innerHTML = `<div class="panel"><div class="slots" id="sl">${[...word].map((_, i) => `<div class="slot ${used[i] != null ? "f" : ""}" data-s="${i}">${used[i] != null ? letters[used[i]] : ""}</div>`).join("")}</div>
           <div class="letters">${letters.map((Lt, i) => `<button class="letter ${used.includes(i) ? "used" : ""}" data-i="${i}" style="background:${lvl2 ? "linear-gradient(160deg,#6a78ff,#3d49c9)" : tileColor(i * 3)}">${Lt}</button>`).join("")}</div>
+          <div class="hintbox" id="hb" ${hintOn ? "" : "hidden"}>${hintOn ? hintScene(word, c.cat) : ""}</div>
           <div class="wbtns"><button class="btn ghost sm" id="bk">Back</button>${lvl2 ? "" : `<button class="btn ghost sm" id="hn">💡 Hint</button><button class="btn ghost sm" id="sk">Skip</button>`}</div></div>`;
       }
       el.addEventListener("pointerdown", e => {
-        if (!c.active()) return;
+        if (!c.active() || locked) return;
         const t = e.target, LB = t.closest(".letter"), S = t.closest(".slot");
         if (LB) {
           e.preventDefault(); if (used.length >= word.length) return;
@@ -741,12 +748,16 @@ const GAMES = {
           }
         } else if (S) { e.preventDefault(); const k = +S.dataset.s; if (used[k] != null) { used = used.slice(0, k); draw(); } }
         else if (t.closest("#bk")) { used.pop(); draw(); }
-        else if (t.closest("#sk")) { c.s.missed.push(word); c.breakStreak(); idx++; next(); }
+        else if (t.closest("#sk")) {
+          c.s.missed.push(word); c.s.cur = null; c.breakStreak(); idx++; locked = true;
+          const sl = el.querySelector("#sl"); if (sl) { sl.innerHTML = [...word].map(ch => `<div class="slot f rv">${ch}</div>`).join(""); }
+          setTimeout(() => { locked = false; if (el.isConnected) next(); }, 900);
+        }
         else if (t.closest("#hn")) {
           e.preventDefault(); if (used.length >= word.length) return;
           if (used.some((li, k) => letters[li] !== word[k])) used = [];
           const li = letters.findIndex((ch, i) => ch === word[used.length] && !used.includes(i));
-          if (li < 0) return; used.push(li); if (!hinted) { hinted = true; c.s.mistakes++; c.breakStreak(); } Snd.soft(); draw();
+          hintOn = true; if (li >= 0) used.push(li); if (!hinted) { hinted = true; c.s.mistakes++; c.breakStreak(); } Snd.soft(); draw();
         }
       });
       next();
@@ -1302,7 +1313,7 @@ function hostFinished() {
       order.forEach(i => { const col = pod.querySelector(`[data-i="${i}"]`), p = top[i]; col.querySelector(".pav").textContent = p.avatar || "🧠"; col.querySelector(".pnm").textContent = p.name; col.querySelector(".pst").textContent = statText(p, G); });
       const dr = $("#dr"); let dots = 0; dr.textContent = "Drumroll"; const di = setInterval(() => { dr.textContent = "Drumroll" + ".".repeat(++dots % 4); }, 300); Snd.drumStart();
       const show = (i, delay, last) => setTimeout(() => { const col = pod.querySelector(`[data-i="${i}"]`); if (!col) return; col.classList.add("show"); if (last) { clearInterval(di); Snd.drumStop(); dr.textContent = "Winner: " + top[0].name; Snd.win(); confetti(); const lb = $("#lb"); if (lb) lb.classList.add("show"); } else Snd.reveal(); }, delay);
-      let d = 1800; if (top[2]) { show(2, d); d += 900; } if (top[1]) { show(1, d); d += 900; } show(0, d + 400, true);
+      let d = r.game === "word" ? 4800 : 1800; if (top[2]) { show(2, d); d += 900; } if (top[1]) { show(1, d); d += 900; } show(0, d + 400, true);
     });
   renderLB($("#lb"), H.players, G, dur, 10);
 }
