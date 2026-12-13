@@ -586,11 +586,15 @@ function orbit(el, c) {
 
 const scrambleWord = (w, r) => { const a = w.split(""); let out = w; for (let k = 0; k < 8 && out === w; k++) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } out = a.join(""); } return out.split(""); };
 const wordPool = (cat, L) => { let list = WORDLISTS[cat] || WORDLISTS.words; const longer = list.filter(w => w.length >= [0, 6, 7][L]); return longer.length >= 12 ? longer : list; };
-const hintScene = (w, cat) => { const n = w.length, f = w[0], l = w[n - 1], pat = [...w].map((ch, i) => i === 0 || i === n - 1 ? ch : "_").join(" ");
-  const sc = cat === "bible" ? `Picture a Sunday school story. A hero walks in and the name is ${n} letters long: ${pat}. Which story were you hearing?`
-    : cat === "leaders" ? `You are reading a page of Nigerian history. A name sits in bold, ${n} letters long: ${pat}. Whose speech was that?`
-    : `You are at the market with a bag in your hand. The seller whispers a ${n}-letter word: ${pat}. Picture it on the stall.`;
-  return `<b>Try this</b><br>${sc}<br><span class="juggle">Hold three things in your head at once: it starts with <i>${f}</i>, it ends with <i>${l}</i>, it has <i>${n}</i> letters. Now say the first two letters out loud.</span>`; };
+const CLUES = {
+  // Bible
+  moses:"Led Israel out of Egypt and got the Ten Commandments", abraham:"Father of many nations, told to leave his home", david:"Shepherd boy who beat a giant, later king", solomon:"Wisest king, famous for having many wives", daniel:"Survived a night in a den of lions", samuel:"Boy who heard God calling him at night in the temple", joseph:"Sold by his brothers, later ruled in Egypt", esther:"Queen who risked her life to save her people", ruth:"Stayed with her mother-in-law and said 'where you go I will go'", mary:"Mother of Jesus", peter:"Fisherman who denied Jesus three times", paul:"Once persecuted Christians, then wrote many letters", john:"The disciple Jesus loved, wrote Revelation", noah:"Built a big boat before the flood", isaac:"Son Abraham almost offered on the altar", jacob:"Wrestled with an angel, father of twelve sons", elijah:"Taken to heaven in a chariot of fire", joshua:"Led Israel into the promised land, Jericho's walls fell", gideon:"Won a battle with 300 men and trumpets", samson:"Super strong man whose power was in his hair", deborah:"A judge and prophetess who led Israel in war", jonah:"Not a fisherman but he spent three days with a fish", martha:"Busy in the kitchen while her sister sat with Jesus", lazarus:"Friend Jesus raised from the dead", timothy:"Young helper of Paul, got two letters from him", stephen:"First Christian martyr, stoned for his faith", hannah:"Prayed for a child and gave him to the temple", rebecca:"Gave Abraham's servant water at the well", sarah:"Laughed when told she would have a child at old age", rachel:"Jacob worked fourteen years to marry her", adam:"The first man", aaron:"Moses' brother, the first high priest", miriam:"Moses' sister who watched him in the river basket", goliath:"The giant who lost to a sling stone", delilah:"Cut Samson's hair while he slept", matthew:"A tax collector who became a disciple", thomas:"The disciple who doubted until he touched the wounds", andrew:"Brought his brother Simon Peter to Jesus", judas:"Betrayed Jesus for thirty pieces of silver", elisha:"Took Elijah's cloak and asked for a double portion", naomi:"Lost her husband and sons, went home with Ruth", silas:"Sang in prison with Paul until the chains broke", barnabas:"'Son of encouragement', Paul's early partner", nehemiah:"Rebuilt the walls of Jerusalem",
+  // Leaders
+  azikiwe:"First President of Nigeria, called Zik", balewa:"First Prime Minister of Nigeria", awolowo:"Western Region premier, free education pioneer", gowon:"Led Nigeria through the civil war", obasanjo:"Ruled twice, military then civilian, from Ogun", buhari:"Ruled as a general in 1983, then as elected president from Daura", tinubu:"Former Lagos governor, became president in 2023", jonathan:"Became president after Yar'Adua, from Bayelsa", shagari:"First executive president of the Second Republic", babangida:"Ruled 1985 to 1993, nicknamed IBB", abacha:"Military ruler in the 1990s who died in 1998", abubakar:"Handed power to civilians in 1999, a general", ironsi:"First military head of state, 1966", murtala:"Head of state killed in 1976, airport named after him", shonekan:"Led the short-lived interim government of 1993", yaradua:"Died in office in 2010, from Katsina", sardauna:"Title of the Premier of the Northern Region, Ahmadu Bello", ojukwu:"Led Biafra", osinbajo:"Vice President for eight years, a professor of law", akintola:"Western Region premier in the 1960s crisis", okpara:"Eastern Region premier after Azikiwe", enahoro:"Moved the motion for independence in 1953", saraki:"Senate president from 2015, medical doctor from Kwara", fashola:"Former Lagos governor, minister of works", jakande:"Lagos governor known for housing estates and free schools",
+  // Everyday
+  banana:"Yellow fruit monkeys love", orange:"A fruit and a colour, same name", pencil:"Write with it, then rub it out", school:"Where students go to learn", friend:"Someone you trust and laugh with", garden:"Where flowers and vegetables grow at home", planet:"Earth is one", window:"Glass in a wall that lets light in", bridge:"Crosses a river so you don't swim", silver:"Shiny metal, second place at the Olympics", rocket:"Goes to space", guitar:"Six strings and a hollow body", jungle:"Thick forest full of wild animals", basket:"Woven container for market goods", island:"Land surrounded by water", pepper:"Makes stew hot", yellow:"Colour of the sun and of bananas", monkey:"Swings on trees and eats bananas", doctor:"Treats you at the hospital", winter:"Coldest season", summer:"Hottest season of the year", candle:"Gives light and melts as it burns", mirror:"Shows your face back to you", bottle:"Holds water, has a cap", cheese:"Made from milk, goes on pizza", turtle:"Slow animal that carries its house", tomato:"Red base of the stew", bucket:"Carry water in it", flower:"Colourful part of a plant that bees visit", sister:"Girl with the same parents as you", mother:"The woman who gave birth to you", father:"Your dad", purple:"Colour you get by mixing red and blue", number:"Seven or ninety, for example", thunder:"The loud sound after lightning", football:"Played with a round ball and two goals", chicken:"Gives eggs and goes well with rice", farmer:"Grows the food we eat", jollof:"Party rice every Nigerian argues about", plantain:"Fry it as dodo", cassava:"Root that garri comes from", sorghum:"Dryland cereal, also called guinea corn", millet:"Small grain used for pap in the north", groundnut:"Peanut", market:"Where people buy and sell", rainfall:"Water that falls from clouds, measured in mm", teacher:"Stands in front of the class", mango:"Sweet juicy fruit with a big seed", river:"Flows to the sea", cloud:"White or grey thing in the sky that holds rain", music:"Songs and beats", bread:"Baked from flour, eaten with tea"
+};
+const hintScene = (w) => { const c = CLUES[w.toLowerCase()]; return `<b>Hint</b><br>${esc(c || "Think about the first letter, then try the end.")}`; };
 const missedHTML = g => { const m = (g && g.missed) || []; if (g && g.cur && !g.done) m.push(g.cur); const u = [...new Set(m.map(x => x.toUpperCase()))].slice(0, 8); return u.length ? `<div class="missed"><p class="label">Words you missed</p><div class="mchips">${u.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""; };
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
@@ -732,7 +736,7 @@ const GAMES = {
       function draw() {
         el.innerHTML = `<div class="panel"><div class="slots" id="sl">${[...word].map((_, i) => `<div class="slot ${used[i] != null ? "f" : ""}" data-s="${i}">${used[i] != null ? letters[used[i]] : ""}</div>`).join("")}</div>
           <div class="letters">${letters.map((Lt, i) => `<button class="letter ${used.includes(i) ? "used" : ""}" data-i="${i}" style="background:${lvl2 ? "linear-gradient(160deg,#6a78ff,#3d49c9)" : tileColor(i * 3)}">${Lt}</button>`).join("")}</div>
-          <div class="hintbox" id="hb" ${hintOn ? "" : "hidden"}>${hintOn ? hintScene(word, c.cat) : ""}</div>
+          <div class="hintbox" id="hb" ${hintOn ? "" : "hidden"}>${hintOn ? hintScene(word) : ""}</div>
           <div class="wbtns"><button class="btn ghost sm" id="bk">Back</button>${lvl2 ? "" : `<button class="btn ghost sm" id="hn">💡 Hint</button><button class="btn ghost sm" id="sk">Skip</button>`}</div></div>`;
       }
       el.addEventListener("pointerdown", e => {
@@ -754,10 +758,9 @@ const GAMES = {
           setTimeout(() => { locked = false; if (el.isConnected) next(); }, 900);
         }
         else if (t.closest("#hn")) {
-          e.preventDefault(); if (used.length >= word.length) return;
-          if (used.some((li, k) => letters[li] !== word[k])) used = [];
-          const li = letters.findIndex((ch, i) => ch === word[used.length] && !used.includes(i));
-          hintOn = true; if (li >= 0) used.push(li); if (!hinted) { hinted = true; c.s.mistakes++; c.breakStreak(); } Snd.soft(); draw();
+          e.preventDefault(); hintOn = !hintOn;
+          if (hintOn && !hinted) { hinted = true; c.s.mistakes++; c.breakStreak(); }
+          Snd.soft(); const hb = el.querySelector("#hb"); if (hb) { hb.hidden = !hintOn; hb.innerHTML = hintOn ? hintScene(word) : ""; }
         }
       });
       next();
@@ -1291,17 +1294,10 @@ function hostPlaying(t) {
   if (urgent && H.lastSec !== s) { H.lastSec = s; Snd.tick(); }
   renderLB($("#lb"), H.players, G, dur, 10);
 }
-function wordReveal(r, G) {
-  if (r.game !== "word") return "";
-  const pool = shuf(wordPool(r.category, G.lvl), rng(r.seed)), seen = new Map();
-  (H.players || []).forEach(p => { const i = p.found || 0, w = pool[i % pool.length].toUpperCase(); if (!seen.has(w)) seen.set(w, [...scrambleWord(w, R(r.seed, 1000 + i))].join("")); });
-  const rows = [...seen].slice(0, 4);
-  return rows.length ? `<div class="wreveal"><p class="label">The words that stopped us</p><div class="mchips big">${rows.map(([w, sc]) => `<span><small>${esc(sc)}</small> ${esc(w)}</span>`).join("")}</div></div>` : "";
-}
 function hostFinished() {
   const r = H.room, G = gameOf(r), dur = r.duration || 25, rk = rank(H.players, G, dur), has = rk[0] && rk[0].found > 0; paintGame(G);
   view("h-done:" + r.seed, `<div class="hostplay"><div class="label winner-label">${gBadge(G, "gbadge sm")} ${esc(G.name)} ${lvTag(G.lvl)} results</div>
-    ${wordReveal(r, G)}<div class="drum" id="dr"></div><div class="podium" id="pod"></div><div class="panel lbfin" id="lb"></div>
+    <div class="drum" id="dr"></div><div class="podium" id="pod"></div><div class="panel lbfin" id="lb"></div>
     <div class="btns"><button class="btn" id="again">Play again</button><button class="btn ghost" id="back">Back to games</button></div></div>`, () => {
       $("#again").onclick = () => { $("#again").disabled = true; startRoundFrom(); };
       $("#back").onclick = backToLobby;
@@ -1313,7 +1309,7 @@ function hostFinished() {
       order.forEach(i => { const col = pod.querySelector(`[data-i="${i}"]`), p = top[i]; col.querySelector(".pav").textContent = p.avatar || "🧠"; col.querySelector(".pnm").textContent = p.name; col.querySelector(".pst").textContent = statText(p, G); });
       const dr = $("#dr"); let dots = 0; dr.textContent = "Drumroll"; const di = setInterval(() => { dr.textContent = "Drumroll" + ".".repeat(++dots % 4); }, 300); Snd.drumStart();
       const show = (i, delay, last) => setTimeout(() => { const col = pod.querySelector(`[data-i="${i}"]`); if (!col) return; col.classList.add("show"); if (last) { clearInterval(di); Snd.drumStop(); dr.textContent = "Winner: " + top[0].name; Snd.win(); confetti(); const lb = $("#lb"); if (lb) lb.classList.add("show"); } else Snd.reveal(); }, delay);
-      let d = r.game === "word" ? 4800 : 1800; if (top[2]) { show(2, d); d += 900; } if (top[1]) { show(1, d); d += 900; } show(0, d + 400, true);
+      let d = 1800; if (top[2]) { show(2, d); d += 900; } if (top[1]) { show(1, d); d += 900; } show(0, d + 400, true);
     });
   renderLB($("#lb"), H.players, G, dur, 10);
 }
