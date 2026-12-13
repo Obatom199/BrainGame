@@ -122,6 +122,12 @@
   .slot.f{border-style:solid;background:var(--gold);color:#1a1200}
   .letter{width:clamp(38px,11vw,52px);height:clamp(46px,13vw,60px);border:0;border-radius:12px;color:#fff;font:inherit;font-weight:900;font-size:1.4rem;text-shadow:1px 2px 0 rgba(0,0,0,.4);box-shadow:inset 0 -4px 0 rgba(0,0,0,.2);touch-action:manipulation}
   .letter.used{opacity:.15;pointer-events:none}
+
+  .missed{margin:10px 0 4px}.mchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .mchips span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:4px 10px;font-weight:900;letter-spacing:.08em}
+  .mchips span small{opacity:.55;font-weight:700;margin-right:6px;text-decoration:line-through}
+  .wreveal{text-align:center;margin-bottom:6px;animation:wrv .5s ease-out both}.mchips.big span{font-size:1.25rem;padding:6px 14px}
+  @keyframes wrv{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
   .wbtns{display:flex;gap:10px;justify-content:center;margin-top:16px}
   .pad{width:100%;height:min(46vh,330px);border:0;border-radius:22px;font:inherit;font-weight:900;font-size:1.7rem;color:#fff;background:#c0282d;transition:background .08s;touch-action:manipulation}
   .pad.go{background:#17b14a}
@@ -577,6 +583,9 @@ function orbit(el, c) {
   });
 }
 
+const scrambleWord = (w, r) => { const a = w.split(""); let out = w; for (let k = 0; k < 8 && out === w; k++) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } out = a.join(""); } return out.split(""); };
+const wordPool = (cat, L) => { let list = WORDLISTS[cat] || WORDLISTS.words; const longer = list.filter(w => w.length >= [0, 6, 7][L]); return longer.length >= 12 ? longer : list; };
+const missedHTML = g => { const m = (g && g.missed) || []; if (g && g.cur && !g.done) m.push(g.cur); const u = [...new Set(m.map(x => x.toUpperCase()))].slice(0, 8); return u.length ? `<div class="missed"><p class="label">Words you missed</p><div class="mchips">${u.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""; };
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
   reverse: { icon: "🔃", c: ["#7f5cff", "#ff4fd8"], name: "Reverse Schulte", blurb: "Find 25 down to 1", hint: "FIND 25 DOWN TO 1", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, true) },
@@ -708,16 +717,16 @@ const GAMES = {
 
   word: { icon: "🔤", c: ["#f59e0b", "#ef4444"], name: "Word Unscramble", blurb: "Unscramble the letters", hint: c => catLabel(c).toUpperCase(), dur: 60, penalty: 3000, stat: p => `${p.found} word${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
-      const L = c.lvl; let list = WORDLISTS[c.cat] || WORDLISTS.words; const longer = list.filter(w => w.length >= [0, 6, 7][L]); if (longer.length >= 12) list = longer;
-      const order = shuf(list, rng(c.seed));
+      const L = c.lvl, order = shuf(wordPool(c.cat, L), rng(c.seed));
+      c.s.missed = c.s.missed || [];
       const lvl2 = L === 2;
-      let idx = c.s.score, word = "", letters = [], used = [];
-      function scramble(w, r) { const a = w.split(""); let out = w; for (let k = 0; k < 8 && out === w; k++) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } out = a.join(""); } return out.split(""); }
-      function next() { word = order[idx % order.length].toUpperCase(); letters = scramble(word, R(c.seed, 1000 + idx)); used = []; draw(); }
+      let idx = c.s.score, word = "", letters = [], used = [], hinted = false;
+      const scramble = scrambleWord;
+      function next() { word = order[idx % order.length].toUpperCase(); c.s.cur = word; hinted = false; letters = scramble(word, R(c.seed, 1000 + idx)); used = []; draw(); }
       function draw() {
         el.innerHTML = `<div class="panel"><div class="slots" id="sl">${[...word].map((_, i) => `<div class="slot ${used[i] != null ? "f" : ""}" data-s="${i}">${used[i] != null ? letters[used[i]] : ""}</div>`).join("")}</div>
           <div class="letters">${letters.map((Lt, i) => `<button class="letter ${used.includes(i) ? "used" : ""}" data-i="${i}" style="background:${lvl2 ? "linear-gradient(160deg,#6a78ff,#3d49c9)" : tileColor(i * 3)}">${Lt}</button>`).join("")}</div>
-          <div class="wbtns"><button class="btn ghost sm" id="bk">Back</button>${lvl2 ? "" : `<button class="btn ghost sm" id="sk">Skip</button>`}</div></div>`;
+          <div class="wbtns"><button class="btn ghost sm" id="bk">Back</button>${lvl2 ? "" : `<button class="btn ghost sm" id="hn">💡 Hint</button><button class="btn ghost sm" id="sk">Skip</button>`}</div></div>`;
       }
       el.addEventListener("pointerdown", e => {
         if (!c.active()) return;
@@ -727,12 +736,18 @@ const GAMES = {
           used.push(+LB.dataset.i); Snd.soft(); const full = used.length === word.length; draw();
           if (full) {
             const guess = used.map(i => letters[i]).join(""), sl = el.querySelector("#sl");
-            if (guess === word) { c.hit(sl); idx++; setTimeout(() => { if (el.isConnected) next(); }, 380); }
+            if (guess === word) { c.s.cur = null; if (hinted) c.s.streak = 0; c.hit(sl); idx++; setTimeout(() => { if (el.isConnected) next(); }, 380); }
             else { c.miss(sl); sl.classList.add("shake"); setTimeout(() => { if (el.isConnected) { used = []; draw(); } }, 420); }
           }
         } else if (S) { e.preventDefault(); const k = +S.dataset.s; if (used[k] != null) { used = used.slice(0, k); draw(); } }
         else if (t.closest("#bk")) { used.pop(); draw(); }
-        else if (t.closest("#sk")) { c.breakStreak(); idx++; next(); }
+        else if (t.closest("#sk")) { c.s.missed.push(word); c.breakStreak(); idx++; next(); }
+        else if (t.closest("#hn")) {
+          e.preventDefault(); if (used.length >= word.length) return;
+          if (used.some((li, k) => letters[li] !== word[k])) used = [];
+          const li = letters.findIndex((ch, i) => ch === word[used.length] && !used.includes(i));
+          if (li < 0) return; used.push(li); if (!hinted) { hinted = true; c.s.mistakes++; c.breakStreak(); } Snd.soft(); draw();
+        }
       });
       next();
     } },
@@ -950,6 +965,7 @@ function showSoloResult() {
   const bestLine = P.prev && !P.isBest ? `<p class="sub">Your best: ${esc(statText(P.prev, G))}</p>` : "";
   setHTML("#res", `<div class="avbig">${esc(P.avatar)}</div>${head}
     <div class="stats"><div><b>${esc(G.stat(me))}</b><span>Score</span></div><div><b>${g.mistakes}</b><span>Mistakes</span></div>${g.finishedMs != null && G.time ? `<div><b>${esc(G.time(g.finishedMs))}</b><span>Time</span></div>` : ""}</div>
+    ${P.gid === "word" ? missedHTML(g) : ""}
     ${bestLine}${P.daily && P.streakN ? `<p class="sub">🔥 Daily streak: ${P.streakN} day${P.streakN > 1 ? "s" : ""}</p>` : ""}
     <button class="btn" id="sa">${P.daily ? "Try today's challenge again" : "Play again"}</button>
     <button class="btn ghost" id="sshr">Share my result</button>
@@ -1124,6 +1140,7 @@ function showResult() {
   } else head = g.done ? `<p class="label">Finished</p><h1>${esc(G.name)} done!</h1>` : `<p class="label">Time's up</p><h1>Round over</h1>`;
   setHTML("#res", `<div class="avwrap"><div class="avbig">${esc(P.avatar)}</div>${info && info.medal ? `<span class="medal">${info.medal}</span>` : ""}</div>${head}
     <div class="stats"><div><b>${esc(G.stat(me))}</b><span>Score</span></div><div><b>${g.mistakes}</b><span>Mistakes</span></div>${g.finishedMs != null && G.time ? `<div><b>${esc(G.time(g.finishedMs))}</b><span>Time</span></div>` : ""}</div>
+    ${r.game === "word" ? missedHTML(g) : ""}
     ${over ? `<button class="btn" id="shr">Share my result</button>` : ""}
     <p class="sub">${over ? "Watch the screen for the leaderboard. The host picks the next game." : "Waiting for everyone to finish…"}</p>`);
   if (info && info.pos === 1 && info.medal && P.cheered !== r.seed) { P.cheered = r.seed; setTimeout(() => { confetti(); Snd.win(); haptic([30, 40, 30]); }, 250); }
@@ -1263,10 +1280,17 @@ function hostPlaying(t) {
   if (urgent && H.lastSec !== s) { H.lastSec = s; Snd.tick(); }
   renderLB($("#lb"), H.players, G, dur, 10);
 }
+function wordReveal(r, G) {
+  if (r.game !== "word") return "";
+  const pool = shuf(wordPool(r.category, G.lvl), rng(r.seed)), seen = new Map();
+  (H.players || []).forEach(p => { const i = p.found || 0, w = pool[i % pool.length].toUpperCase(); if (!seen.has(w)) seen.set(w, [...scrambleWord(w, R(r.seed, 1000 + i))].join("")); });
+  const rows = [...seen].slice(0, 4);
+  return rows.length ? `<div class="wreveal"><p class="label">The words that stopped us</p><div class="mchips big">${rows.map(([w, sc]) => `<span><small>${esc(sc)}</small> ${esc(w)}</span>`).join("")}</div></div>` : "";
+}
 function hostFinished() {
   const r = H.room, G = gameOf(r), dur = r.duration || 25, rk = rank(H.players, G, dur), has = rk[0] && rk[0].found > 0; paintGame(G);
   view("h-done:" + r.seed, `<div class="hostplay"><div class="label winner-label">${gBadge(G, "gbadge sm")} ${esc(G.name)} ${lvTag(G.lvl)} results</div>
-    <div class="drum" id="dr"></div><div class="podium" id="pod"></div><div class="panel lbfin" id="lb"></div>
+    ${wordReveal(r, G)}<div class="drum" id="dr"></div><div class="podium" id="pod"></div><div class="panel lbfin" id="lb"></div>
     <div class="btns"><button class="btn" id="again">Play again</button><button class="btn ghost" id="back">Back to games</button></div></div>`, () => {
       $("#again").onclick = () => { $("#again").disabled = true; startRoundFrom(); };
       $("#back").onclick = backToLobby;
