@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A0%3C/text%3E%3C/svg%3E">
 <title>BrainGame: Live Brain Games for Groups, Free on Any Phone</title>
-<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 10 games, free, no signup, no install.">
+<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 11 games, free, no signup, no install.">
 <link rel="canonical" href="https://obatom199.github.io/BrainGame/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BrainGame">
 <meta property="og:title" content="BrainGame: Live Brain Games for Groups">
-<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 10 games, free, no signup.">
+<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 11 games, free, no signup.">
 <meta property="og:url" content="https://obatom199.github.io/BrainGame/">
 <meta property="og:image" content="https://obatom199.github.io/BrainGame/assets/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -626,6 +626,59 @@ const GAMES = {
       newLevel();
     } },
 
+  pattern: { icon: "🔐", c: ["#7b5cff", "#00d1b2"], name: "Pattern Lock", blurb: "Watch the path, then draw it from memory", hint: "WATCH THE PATH, THEN DRAW IT IN THE SAME ORDER", dur: 50, penalty: 3000, stat: p => `${p.found} pattern${p.found === 1 ? "" : "s"}`,
+    mount(el, c) {
+      const L = c.lvl, COLS = [3, 3, 4][L], ROWS = [4, 5, 5][L], N = COLS * ROWS, BASE = [3, 4, 5][L], CAP = [11, 14, 17][L], PER = [420, 340, 270][L];
+      let level = c.s.score + 1, attempt = 0, phase = "show", path = [], pos = 0, timers = [];
+      const X = i => (i % COLS) * 100 + 50, Y = i => Math.floor(i / COLS) * 100 + 50;
+      el.innerHTML = `<div class="panel"><div class="msg" id="pm"></div><svg id="pl" viewBox="0 0 ${COLS * 100} ${ROWS * 100}" style="width:100%;max-height:58vh;touch-action:none;display:block;margin:0 auto" aria-label="Pattern grid">
+        <polyline id="pln" fill="none" stroke="#ffd23f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" points=""/>
+        ${Array.from({ length: N }, (_, i) => `<circle class="pdot" data-i="${i}" cx="${X(i)}" cy="${Y(i)}" r="24" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.75)" stroke-width="4"/>`).join("")}</svg></div>`;
+      const dots = [...el.querySelectorAll(".pdot")], line = el.querySelector("#pln"), msg = el.querySelector("#pm"), svg = el.querySelector("#pl");
+      const live = () => el.isConnected && c.active();
+      const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+      const paint = (upto, col) => { line.setAttribute("stroke", col || "#ffd23f"); line.setAttribute("points", path.slice(0, upto).map(i => `${X(i)},${Y(i)}`).join(" ")); dots.forEach((d, i) => { const on = path.slice(0, upto).includes(i); d.setAttribute("fill", on ? (col ? "#ff4d5e" : "#ffd23f") : "rgba(255,255,255,.06)"); }); };
+      function build(r, n) {
+        for (let tries = 0; tries < 60; tries++) {
+          const seen = new Set(), p = [Math.floor(r() * N)]; seen.add(p[0]);
+          while (p.length < n) {
+            const cur = p[p.length - 1], cx = cur % COLS, cy = Math.floor(cur / COLS), opts = [];
+            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue; const j = ny * COLS + nx; if (!seen.has(j)) opts.push(j); }
+            if (!opts.length) break; const j = opts[Math.floor(r() * opts.length)]; seen.add(j); p.push(j);
+          }
+          if (p.length === n) return p;
+        }
+        return null;
+      }
+      function newLevel() {
+        timers.forEach(clearTimeout); timers = [];
+        if (!live()) return;
+        phase = "show"; pos = 0; paint(0);
+        const r = R(c.seed * 7 + level * 131 + attempt, c.s.mistakes), n = Math.min(BASE + level - 1, CAP);
+        path = build(r, n) || build(r, 4); msg.textContent = `Pattern ${level}: watch`;
+        for (let k = 1; k <= path.length; k++) later(() => { if (live()) { paint(k); Snd.soft(); } }, 500 + k * PER);
+        later(() => { if (!live()) return; paint(0); phase = "input"; msg.textContent = "Your turn: draw it"; }, 500 + path.length * PER + 900);
+      }
+      function pick(i, d) {
+        if (i === path[pos]) {
+          pos++; paint(pos); if (pos === path.length) { phase = "wait"; c.hit(d); level++; attempt = 0; msg.textContent = "Perfect!"; later(newLevel, 700); } else Snd.soft();
+        } else if (i !== path[pos - 1]) {
+          phase = "wait"; c.miss(d); attempt++; msg.textContent = "Missed. This was the path"; paint(path.length, "#ff4d5e"); later(newLevel, 1400);
+        }
+      }
+      function dotAt(e) {
+        const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height), ox = (b.width - vb.width * sc) / 2, oy = (b.height - vb.height * sc) / 2;
+        const x = (e.clientX - b.left - ox) / sc, y = (e.clientY - b.top - oy) / sc; let best = -1, bd = 1e9;
+        dots.forEach((_, i) => { const d = Math.hypot(x - X(i), y - Y(i)); if (d < bd) { bd = d; best = i; } });
+        return bd <= 40 ? best : -1;
+      }
+      let down = false;
+      svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); down = true; const i = dotAt(e); if (i >= 0) pick(i, dots[i]); });
+      svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; const i = dotAt(e); if (i >= 0) pick(i, dots[i]); });
+      window.addEventListener("pointerup", () => { down = false; });
+      newLevel();
+    } },
+
   stroop: { icon: "🎨", c: ["#ff4d4d", "#ffb800"], name: "Stroop Test", blurb: "Tap the ink color, not the word", hint: "TAP THE COLOR OF THE INK, NOT THE WORD", dur: 30, penalty: 2000, stat: p => `${p.found} correct`,
     mount(el, c) {
       const L = c.lvl, COL = [{ n: "RED", c: "#e5262b" }, { n: "BLUE", c: "#2f6bff" }, { n: "GREEN", c: "#1fb64f" }, { n: "YELLOW", c: "#f4c20d" }, { n: "ORANGE", c: "#ff7a1a" }, { n: "PURPLE", c: "#9b4dff" }].slice(0, L ? 6 : 4), NC = COL.length;
@@ -787,7 +840,7 @@ const GAMES = {
       start();
     } }
 };
-const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "stroop", "math", "odd", "seq", "word", "reaction"];
+const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "pattern", "stroop", "math", "odd", "seq", "word", "reaction"];
 
 /* ====================== difficulty levels ====================== */
 const LV = [{ name: "Normal", sub: "The standard round" }, { name: "Smarty", sub: "Harder, for sharp minds" }, { name: "Genius", sub: "For true brain athletes" }];
@@ -797,6 +850,7 @@ const LEVELS = {
   reverse: [null, { ...grid(36, true), dur: 40 }, { ...grid(49, true), dur: 55, blurb: "Find 49 down to 1, one colour", hint: "FIND 49 DOWN TO 1. NO COLOUR HINTS" }],
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
+  pattern: [null, { dur: 55, blurb: "Longer paths on a bigger board" }, { dur: 60, blurb: "20 dots, long paths, fast reveal" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
   odd: [null, { dur: 35, blurb: "Subtler shades, bigger grid" }, { dur: 40, blurb: "Very subtle shades, huge grid" }],
