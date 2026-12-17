@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A0%3C/text%3E%3C/svg%3E">
 <title>BrainGame: Live Brain Games for Groups, Free on Any Phone</title>
-<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 11 games, free, no signup, no install.">
+<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 12 games, free, no signup, no install.">
 <link rel="canonical" href="https://obatom199.github.io/BrainGame/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BrainGame">
 <meta property="og:title" content="BrainGame: Live Brain Games for Groups">
-<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 11 games, free, no signup.">
+<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 12 games, free, no signup.">
 <meta property="og:url" content="https://obatom199.github.io/BrainGame/">
 <meta property="og:image" content="https://obatom199.github.io/BrainGame/assets/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -126,6 +126,8 @@
   .missed{margin:10px 0 4px}.mchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
   .mchips span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:4px 10px;font-weight:900;letter-spacing:.08em}
   .mchips span small{opacity:.55;font-weight:700;margin-right:6px;text-decoration:line-through}
+  .panel.myturn{box-shadow:0 0 0 3px #ffd23f,0 0 34px rgba(255,210,63,.45)}
+  .hostrelay{width:100%;max-width:520px;margin:0 auto 10px;text-align:center}.hostrelay .turn{font-size:1.5rem;font-weight:900;margin:6px 0}
   .hintbox{margin-top:12px;padding:10px 12px;border-radius:12px;background:rgba(255,200,60,.14);border:1px solid rgba(255,200,60,.4);font-size:.85rem;line-height:1.4;text-align:left}.hintbox .juggle{display:block;margin-top:6px;opacity:.9}.slot.rv{background:#ffb020;color:#2a1a00;animation:wrv .25s ease-out both}
   .wreveal{text-align:center;margin-bottom:6px;animation:wrv .5s ease-out both}.mchips.big span{font-size:1.25rem;padding:6px 14px}
   @keyframes wrv{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
@@ -593,6 +595,43 @@ const CLUES = {
 };
 const hintScene = (w) => { const c = CLUES[w.toLowerCase()]; return `<b>Hint</b><br>${esc(c || "Think about the first letter, then try the end.")}`; };
 const missedHTML = g => { const m = (g && g.missed) || []; if (g && g.cur && !g.done) m.push(g.cur); const u = [...new Set(m.map(x => x.toUpperCase()))].slice(0, 8); return u.length ? `<div class="missed"><p class="label">Words you missed</p><div class="mchips">${u.map(w => `<span>${esc(w)}</span>`).join("")}</div></div>` : ""; };
+/* ====================== pattern relay (group) ====================== */
+const patCfg = L => ({ COLS: [3, 3, 4][L], ROWS: [4, 5, 5][L], BASE: [3, 4, 5][L], CAP: [11, 14, 17][L], PER: [420, 340, 270][L] });
+const patBuild = (r, n, COLS, ROWS) => {
+  const N = COLS * ROWS;
+  for (let tries = 0; tries < 60; tries++) {
+    const seen = new Set(), p = [Math.floor(r() * N)]; seen.add(p[0]);
+    while (p.length < n) {
+      const cur = p[p.length - 1], cx = cur % COLS, cy = Math.floor(cur / COLS), opts = [];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue; const j = ny * COLS + nx; if (!seen.has(j)) opts.push(j); }
+      if (!opts.length) break; const j = opts[Math.floor(r() * opts.length)]; seen.add(j); p.push(j);
+    }
+    if (p.length === n) return p;
+  }
+  return null;
+};
+const relayCfg = L => ({ ...patCfg(L), MAXS: [3, 3, 2][L], TURN: [10, 9, 8][L] * 1000 });
+const relayLen = (k, cfg) => Math.min(cfg.BASE + k - 1, cfg.CAP);
+const relayPath = (seed, k, cfg) => patBuild(R(seed * 7 + k * 131, 0), relayLen(k, cfg), cfg.COLS, cfg.ROWS) || patBuild(R(seed * 7 + k * 131, 1), 4, cfg.COLS, cfg.ROWS);
+/* One shared chain for the whole room. Progress = every tap made by everyone (right or wrong), so no extra database column is needed. */
+const relayState = (players, me, cfg) => {
+  const list = (players || []).map(p => me && p.id === me.id ? { ...p, found: me.found, mistakes: me.mistakes } : p);
+  if (me && !list.some(p => p.id === me.id)) list.push({ id: me.id, name: me.name || "", avatar: me.avatar, found: me.found, mistakes: me.mistakes });
+  const order = list.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const prog = order.reduce((t, p) => t + (p.found || 0) + (p.mistakes || 0), 0), strikes = order.reduce((t, p) => t + (p.mistakes || 0), 0);
+  let k = 1, rem = prog; while (rem >= relayLen(k, cfg)) { rem -= relayLen(k, cfg); k++; }
+  return { order, prog, strikes, k, pos: rem, len: relayLen(k, cfg), turn: order.length ? order[prog % order.length] : null, done: k - 1 };
+};
+const makeBoard = (root, cfg) => {
+  const { COLS, ROWS } = cfg, N = COLS * ROWS, X = i => (i % COLS) * 100 + 50, Y = i => Math.floor(i / COLS) * 100 + 50;
+  root.innerHTML = `<svg viewBox="0 0 ${COLS * 100} ${ROWS * 100}" style="width:100%;max-height:${root.dataset.mh || 58}vh;touch-action:none;display:block;margin:0 auto" aria-label="Pattern grid"><polyline fill="none" stroke="#ffd23f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" points=""/>${Array.from({ length: N }, (_, i) => `<circle class="pdot" data-i="${i}" cx="${X(i)}" cy="${Y(i)}" r="24" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.75)" stroke-width="4"/>`).join("")}</svg>`;
+  const svg = root.querySelector("svg"), line = svg.querySelector("polyline"), dots = [...svg.querySelectorAll(".pdot")];
+  const paint = (path, upto, col) => { const sub = path.slice(0, upto); line.setAttribute("stroke", col || "#ffd23f"); line.setAttribute("points", sub.map(i => `${X(i)},${Y(i)}`).join(" ")); dots.forEach((d, i) => d.setAttribute("fill", sub.includes(i) ? (col ? "#ff4d5e" : "#ffd23f") : "rgba(255,255,255,.06)")); };
+  const dotAt = e => { const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height), ox = (b.width - vb.width * sc) / 2, oy = (b.height - vb.height * sc) / 2, x = (e.clientX - b.left - ox) / sc, y = (e.clientY - b.top - oy) / sc; let best = -1, bd = 1e9; dots.forEach((_, i) => { const d = Math.hypot(x - X(i), y - Y(i)); if (d < bd) { bd = d; best = i; } }); return bd <= 40 ? best : -1; };
+  return { svg, dots, paint, dotAt };
+};
+const relayStrikeText = (st, cfg) => "Strikes " + "✕".repeat(Math.min(st.strikes, cfg.MAXS)) + "○".repeat(Math.max(0, cfg.MAXS - st.strikes));
+
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
   reverse: { icon: "🔃", c: ["#7f5cff", "#ff4fd8"], name: "Reverse Schulte", blurb: "Find 25 down to 1", hint: "FIND 25 DOWN TO 1", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, true) },
@@ -677,6 +716,44 @@ const GAMES = {
       svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; const i = dotAt(e); if (i >= 0) pick(i, dots[i]); });
       window.addEventListener("pointerup", () => { down = false; });
       newLevel();
+    } },
+
+  relay: { icon: "🔗", c: ["#ff5ea8", "#7b5cff"], name: "Pattern Relay", group: true, blurb: "Group game: add the next dot in turn, the chain must not break", hint: "WATCH THE PATH, THEN ADD THE NEXT DOT WHEN IT IS YOUR TURN", dur: 120, penalty: 3000, stat: p => `${p.found} dot${p.found === 1 ? "" : "s"}`,
+    mount(el, c) {
+      const cfg = relayCfg(c.lvl), { PER, MAXS, TURN } = cfg;
+      el.innerHTML = `<div class="panel" id="rp"><div class="msg" id="pm"></div><div id="bd"></div><div class="small" id="sk" style="margin-top:6px"></div></div>`;
+      const bd = el.querySelector("#bd"), msg = el.querySelector("#pm"), panel = el.querySelector("#rp"), sk = el.querySelector("#sk"), B = makeBoard(bd, cfg);
+      let shownK = 0, phase = "wait", path = [], lastPos = -1, turnStart = 0, busy = false, over = false, timers = [];
+      const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+      const me = () => ({ id: P.id, name: P.name, avatar: P.avatar, found: c.s.score, mistakes: c.s.mistakes });
+      const st = () => relayState(P.players, me(), cfg);
+      function startShow(k) {
+        timers.forEach(clearTimeout); timers = []; shownK = k; path = relayPath(c.seed, k, cfg); phase = "show"; lastPos = -1; B.paint(path, 0);
+        msg.textContent = `Pattern ${k}: everybody watch`;
+        for (let i = 1; i <= path.length; i++) later(() => { B.paint(path, i); Snd.soft(); }, 500 + i * PER);
+        later(() => { phase = "turn"; lastPos = -1; turnStart = now(); }, 500 + path.length * PER + 900);
+      }
+      function act(i, d) {
+        const s = st(); if (phase !== "turn" || busy || !c.active() || !s.turn || s.turn.id !== P.id) return;
+        busy = true; setTimeout(() => { busy = false; }, 300);
+        if (i === path[s.pos]) c.hit(d);
+        else { c.miss(d); const t = path[s.pos]; if (t != null) { B.dots[t].setAttribute("stroke", "#ff4d5e"); setTimeout(() => B.dots[t] && B.dots[t].setAttribute("stroke", "rgba(255,255,255,.75)"), 900); } }
+      }
+      B.svg.addEventListener("pointerdown", e => { e.preventDefault(); const i = B.dotAt(e); if (i >= 0) act(i, B.dots[i]); });
+      const iv = setInterval(() => {
+        if (!el.isConnected) { clearInterval(iv); timers.forEach(clearTimeout); return; }
+        if (!c.active() || over) return;
+        const s = st(); sk.textContent = relayStrikeText(s, cfg) + ` · Patterns done: ${s.done}`;
+        if (s.strikes >= MAXS) { over = true; phase = "wait"; msg.textContent = "Out of strikes!"; setTimeout(() => c.finish(), 900); return; }
+        if (shownK === 0) { startShow(s.k); return; }
+        if (s.k !== shownK && phase !== "wait") { phase = "wait"; timers.forEach(clearTimeout); timers = []; msg.textContent = "Pattern complete!"; B.paint(path, path.length); Snd.soft(); later(() => startShow(s.k), 1000); return; }
+        if (phase !== "turn") return;
+        if (s.pos !== lastPos) { lastPos = s.pos; turnStart = now(); B.paint(path, s.pos); }
+        const mine = s.turn && s.turn.id === P.id;
+        panel.classList.toggle("myturn", !!mine);
+        msg.textContent = mine ? "YOUR TURN: tap the next dot" : `${s.turn ? s.turn.name : "..."}'s turn`;
+        if (mine && now() - turnStart > TURN) { turnStart = now(); c.miss(B.svg); }
+      }, 120);
     } },
 
   stroop: { icon: "🎨", c: ["#ff4d4d", "#ffb800"], name: "Stroop Test", blurb: "Tap the ink color, not the word", hint: "TAP THE COLOR OF THE INK, NOT THE WORD", dur: 30, penalty: 2000, stat: p => `${p.found} correct`,
@@ -840,7 +917,7 @@ const GAMES = {
       start();
     } }
 };
-const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "pattern", "stroop", "math", "odd", "seq", "word", "reaction"];
+const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "pattern", "relay", "stroop", "math", "odd", "seq", "word", "reaction"];
 
 /* ====================== difficulty levels ====================== */
 const LV = [{ name: "Normal", sub: "The standard round" }, { name: "Smarty", sub: "Harder, for sharp minds" }, { name: "Genius", sub: "For true brain athletes" }];
@@ -851,6 +928,7 @@ const LEVELS = {
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
   pattern: [null, { dur: 55, blurb: "Longer paths on a bigger board" }, { dur: 60, blurb: "20 dots, long paths, fast reveal" }],
+  relay: [null, { dur: 150, blurb: "Group game: longer chains on a bigger board" }, { dur: 180, blurb: "Group game: 20 dots, only 2 strikes" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
   odd: [null, { dur: 35, blurb: "Subtler shades, bigger grid" }, { dur: 40, blurb: "Very subtle shades, huge grid" }],
@@ -954,7 +1032,7 @@ function showFront() {
 /* ====================== SOLO ====================== */
 const todayKey = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 const hashStr = str => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return Math.abs(h | 0) || 1; };
-const dailyPick = () => { const k = todayKey(), id = GAME_ORDER[hashStr("g" + k) % GAME_ORDER.length]; return { key: k, id, seed: mkSeed(hashStr("s" + k), 0), cat: CATS[hashStr("c" + k) % CATS.length].id }; };
+const dailyPick = () => { const k = todayKey(), SG = GAME_ORDER.filter(x => !GAMES[x].group), id = SG[hashStr("g" + k) % SG.length]; return { key: k, id, seed: mkSeed(hashStr("s" + k), 0), cat: CATS[hashStr("c" + k) % CATS.length].id }; };
 const jget = (k, d) => { try { return JSON.parse(LS.get(k)) || d; } catch { return d; } };
 const better = (a, b) => !b || a.found > b.found || (a.found === b.found && a.adj < b.adj);
 const bestKey = (id, daily, lvl) => daily ? "bg-dbest-" + daily + "-" + id : lvl ? "bg-best-" + id + "-" + lvl : "bg-best-" + id;
@@ -991,7 +1069,7 @@ function showSolo() {
       <section><h2>Pick a game</h2>
         <div class="lvls inl" id="slv">${LV.map((l, i) => `<button class="lvbtn l${i} ${i === lv0 ? "sel" : ""}" data-l="${i}"><b>${l.name}</b><small>${l.sub}</small></button>`).join("")}</div>
         <div class="cats" id="scats" style="justify-content:center;margin:0"><span class="small" style="align-self:center">Word game:</span>${CATS.map(c => `<button class="cat ${c.id === cat ? "sel" : ""}" data-c="${c.id}">${esc(c.label)}</button>`).join("")}</div>
-        <div class="ggrid sgrid">${GAME_ORDER.map(id => `<button class="gtile play" data-g="${id}" style="--a:${GAMES[id].c[0]};--b:${GAMES[id].c[1]}">${gBadge(GAMES[id])}<h3>${esc(GAMES[id].name)}</h3><p>${esc(GAMES[id].blurb)}</p><span class="pb">${esc(bestOf(id, lv0))}</span></button>`).join("")}</div>
+        <div class="ggrid sgrid">${GAME_ORDER.filter(x => !GAMES[x].group).map(id => `<button class="gtile play" data-g="${id}" style="--a:${GAMES[id].c[0]};--b:${GAMES[id].c[1]}">${gBadge(GAMES[id])}<h3>${esc(GAMES[id].name)}</h3><p>${esc(GAMES[id].blurb)}</p><span class="pb">${esc(bestOf(id, lv0))}</span></button>`).join("")}</div>
       </section>
       <footer class="foot"><p><a class="small" href="./">Back to BrainGame</a></p>${builtBy()}</footer>
     </div>`, () => {
@@ -1333,10 +1411,27 @@ function hostCountdown(n) {
   view("h-cd", `<div class="hostplay">${gBadge(G, "gbadge xl")}<p class="label" style="font-size:1.6rem">${esc(G.name)} ${lvTag(G.lvl)}</p><div class="big" id="hc"></div><p class="sub" style="font-size:1.3rem">${esc(typeof G.hint === "function" ? G.hint(H.room.category) : G.hint)}</p></div>`);
   setText("#hc", n); if (H.lastCd !== n) { H.lastCd = n; Snd.beep(); const e = $("#hc"); if (e) { e.classList.remove("tickin"); void e.offsetWidth; e.classList.add("tickin"); } }
 }
+function hostRelay(r, G) {
+  const rl = $("#rl"); if (!rl) return; const cfg = relayCfg(G.lvl), s = relayState(H.players, null, cfg);
+  if (!H.rb) { rl.innerHTML = `<div class="turn" id="rt"></div><div id="rbd" data-mh="40"></div><div class="small" id="rs"></div>`; H.rb = { B: makeBoard(rl.querySelector("#rbd"), cfg), k: 0, timers: [], path: [], show: false }; }
+  const R_ = H.rb;
+  if (R_.k !== s.k) {
+    R_.timers.forEach(clearTimeout); R_.timers = []; R_.k = s.k; R_.path = relayPath(r.seed, s.k, cfg); R_.show = true; R_.B.paint(R_.path, 0);
+    for (let i = 1; i <= R_.path.length; i++) R_.timers.push(setTimeout(() => R_.B.paint(R_.path, i), 500 + i * cfg.PER));
+    R_.timers.push(setTimeout(() => { R_.show = false; }, 500 + R_.path.length * cfg.PER + 900));
+  }
+  if (!R_.show) R_.B.paint(R_.path, s.pos);
+  setText("#rt", R_.show ? `Pattern ${s.k}: everybody watch` : s.turn ? `${s.turn.avatar || ""} ${s.turn.name}'s turn` : "");
+  setText("#rs", relayStrikeText(s, cfg) + ` · Patterns done: ${s.done} · Dots in this pattern: ${s.pos}/${s.len}`);
+  // stalled turn (phone closed): host records the strike so the game keeps moving
+  const now_ = now(); if (!H.rp || H.rp.prog !== s.prog || H.rp.k !== r.seed) H.rp = { prog: s.prog, at: now_, k: r.seed };
+  else if (!R_.show && now_ - H.rp.at > cfg.TURN + 12000 && s.turn && s.strikes < cfg.MAXS) { H.rp.at = now_; const p = H.players.find(x => x.id === s.turn.id); if (p) DB.updatePlayer(p.id, { mistakes: (p.mistakes || 0) + 1 }).catch(console.error); }
+}
 function hostPlaying(t) {
   const r = H.room, G = gameOf(r), dur = r.duration || 25; paintGame(G);
   view("h-play:" + r.seed, `<div class="hostplay"><div class="label" style="font-size:1.4rem">${gBadge(G, "gbadge sm")} ${esc(G.name)} ${lvTag(G.lvl)}</div><div class="timer" id="ht">${dur}</div>
-    <div class="bar" style="max-width:700px"><i id="hb" style="width:100%"></i></div><div class="panel" id="lb"></div></div>`, () => { Snd.go(); if (t < 900) goSlam(); H.lastSec = null; });
+    <div class="bar" style="max-width:700px"><i id="hb" style="width:100%"></i></div>${r.game === "relay" ? `<div class="hostrelay" id="rl"></div>` : ""}<div class="panel" id="lb"></div></div>`, () => { Snd.go(); if (t < 900) goSlam(); H.lastSec = null; H.rb = null; });
+  if (r.game === "relay") hostRelay(r, G);
   const left = Math.max(0, dur * 1000 - t), s = Math.ceil(left / 1000);
   setText("#ht", s);
   const b = $("#hb"); if (b) b.style.width = (left / (dur * 1000) * 100) + "%";
