@@ -665,56 +665,40 @@ const GAMES = {
       newLevel();
     } },
 
-  pattern: { icon: "🔐", c: ["#7b5cff", "#00d1b2"], name: "Pattern Lock", blurb: "Watch the path, then draw it from memory", hint: "WATCH THE PATH, THEN DRAW IT IN THE SAME ORDER", dur: 50, penalty: 3000, stat: p => `${p.found} pattern${p.found === 1 ? "" : "s"}`,
+  pattern: { icon: "🔐", c: ["#7b5cff", "#00d1b2"], name: "Pattern Lock", blurb: "Trace the pattern from the green dot to the end. One slip and you miss", hint: "TRACE FROM THE GREEN DOT TO THE END IN ONE STROKE. LEAVE THE LINE AND YOU MISS", dur: 50, penalty: 3000, stat: p => `${p.found} pattern${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
-      const L = c.lvl, COLS = [3, 3, 4][L], ROWS = [4, 5, 5][L], N = COLS * ROWS, BASE = [3, 4, 5][L], CAP = [11, 14, 17][L], PER = [420, 340, 270][L];
-      let level = c.s.score + 1, attempt = 0, phase = "show", path = [], pos = 0, timers = [];
+      const L = c.lvl, COLS = [3, 3, 4][L], ROWS = 5, BASE = [5, 7, 9][L], CAP = [11, 13, 17][L], GA = [.75, .5, .32][L];
+      let level = c.s.score + 1, attempt = 0, phase = "input", path = [], pos = 0, timers = [], down = false, tip = null;
+      el.innerHTML = `<div class="panel"><div class="msg" id="pm"></div><div id="bd" data-mh="62"></div></div>`;
+      const msg = el.querySelector("#pm"), B = makeBoard(el.querySelector("#bd"), { COLS, ROWS }), svg = B.svg, line = svg.querySelector("polyline");
+      const guide = document.createElementNS("http://www.w3.org/2000/svg", "polyline"); guide.setAttribute("fill", "none"); guide.setAttribute("stroke-width", "14"); guide.setAttribute("stroke-linecap", "round"); guide.setAttribute("stroke-linejoin", "round"); guide.setAttribute("stroke", "rgba(255,255,255," + GA * .55 + ")"); svg.insertBefore(guide, line);
       const X = i => (i % COLS) * 100 + 50, Y = i => Math.floor(i / COLS) * 100 + 50;
-      el.innerHTML = `<div class="panel"><div class="msg" id="pm"></div><svg id="pl" viewBox="0 0 ${COLS * 100} ${ROWS * 100}" style="width:100%;max-height:58vh;touch-action:none;display:block;margin:0 auto" aria-label="Pattern grid">
-        <polyline id="pln" fill="none" stroke="#ffd23f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" points=""/>
-        ${Array.from({ length: N }, (_, i) => `<circle class="pdot" data-i="${i}" cx="${X(i)}" cy="${Y(i)}" r="24" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.75)" stroke-width="4"/>`).join("")}</svg></div>`;
-      const dots = [...el.querySelectorAll(".pdot")], line = el.querySelector("#pln"), msg = el.querySelector("#pm"), svg = el.querySelector("#pl");
-      const live = () => el.isConnected && c.active();
       const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
-      const paint = (upto, col) => { line.setAttribute("stroke", col || "#ffd23f"); line.setAttribute("points", path.slice(0, upto).map(i => `${X(i)},${Y(i)}`).join(" ")); dots.forEach((d, i) => { const on = path.slice(0, upto).includes(i); d.setAttribute("fill", on ? (col ? "#ff4d5e" : "#ffd23f") : "rgba(255,255,255,.06)"); }); };
-      function build(r, n) {
-        for (let tries = 0; tries < 60; tries++) {
-          const seen = new Set(), p = [Math.floor(r() * N)]; seen.add(p[0]);
-          while (p.length < n) {
-            const cur = p[p.length - 1], cx = cur % COLS, cy = Math.floor(cur / COLS), opts = [];
-            for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= COLS || ny >= ROWS) continue; const j = ny * COLS + nx; if (!seen.has(j)) opts.push(j); }
-            if (!opts.length) break; const j = opts[Math.floor(r() * opts.length)]; seen.add(j); p.push(j);
-          }
-          if (p.length === n) return p;
-        }
-        return null;
-      }
+      const paintIn = () => { B.paint(path, pos); if (tip && pos > 0) line.setAttribute("points", path.slice(0, pos).map(i => `${X(i)},${Y(i)}`).join(" ") + ` ${tip.x},${tip.y}`); };
       function newLevel() {
         timers.forEach(clearTimeout); timers = [];
-        if (!live()) return;
-        phase = "show"; pos = 0; paint(0);
-        const r = R(c.seed * 7 + level * 131 + attempt, c.s.mistakes), n = Math.min(BASE + level - 1, CAP);
-        path = build(r, n) || build(r, 4); msg.textContent = `Pattern ${level}: watch`;
-        for (let k = 1; k <= path.length; k++) later(() => { if (live()) { paint(k); Snd.soft(); } }, 500 + k * PER);
-        later(() => { if (!live()) return; paint(0); phase = "input"; msg.textContent = "Your turn: draw it"; }, 500 + path.length * PER + 900);
+        if (!el.isConnected || !c.active()) return;
+        phase = "input"; pos = 0; down = false; tip = null; B.paint([], 0);
+        const r = R(c.seed * 7 + level * 131 + attempt, c.s.mistakes); let n = Math.min(BASE + level - 1, CAP), pth = null;
+        while (!pth && n >= 4) { pth = patBuild(r, n, COLS, ROWS); n--; }
+        path = pth; guide.setAttribute("points", path.map(i => `${X(i)},${Y(i)}`).join(" "));
+        B.dots.forEach(d => { d.setAttribute("stroke", "rgba(255,255,255,.75)"); d.setAttribute("stroke-width", "4"); });
+        B.dots[path[0]].setAttribute("stroke", "#2fd37a"); B.dots[path[0]].setAttribute("stroke-width", "8");
+        B.dots[path[path.length - 1]].setAttribute("stroke", "#ffd23f"); B.dots[path[path.length - 1]].setAttribute("stroke-width", "8");
+        msg.textContent = `Pattern ${level}: trace green to gold`;
       }
-      function pick(i, d) {
-        if (i === path[pos]) {
-          pos++; paint(pos); if (pos === path.length) { phase = "wait"; c.hit(d); level++; attempt = 0; msg.textContent = "Perfect!"; later(newLevel, 700); } else Snd.soft();
-        } else if (i !== path[pos - 1]) {
-          phase = "wait"; c.miss(d); attempt++; msg.textContent = "Missed. This was the path"; paint(path.length, "#ff4d5e"); later(newLevel, 1400);
-        }
+      function fail(why, d) {
+        phase = "wait"; down = false; tip = null; c.miss(d || svg); attempt++; msg.textContent = why; B.paint(path, pos, "#ff4d5e"); later(newLevel, 1300);
       }
-      function dotAt(e) {
-        const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height), ox = (b.width - vb.width * sc) / 2, oy = (b.height - vb.height * sc) / 2;
-        const x = (e.clientX - b.left - ox) / sc, y = (e.clientY - b.top - oy) / sc; let best = -1, bd = 1e9;
-        dots.forEach((_, i) => { const d = Math.hypot(x - X(i), y - Y(i)); if (d < bd) { bd = d; best = i; } });
-        return bd <= 40 ? best : -1;
+      function toSvg(e) { const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height); return { x: (e.clientX - b.left - (b.width - vb.width * sc) / 2) / sc, y: (e.clientY - b.top - (b.height - vb.height * sc) / 2) / sc }; }
+      function enter(i) {
+        if (i === path[pos]) { pos++; if (pos === path.length) { phase = "wait"; down = false; tip = null; B.paint(path, pos); c.hit(B.dots[i]); level++; attempt = 0; msg.textContent = "Perfect!"; later(newLevel, 600); } else { Snd.soft(); paintIn(); } }
+        else if (i !== path[pos - 1]) fail("Blocked! You left the line", B.dots[i]);
       }
-      let down = false;
-      svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); down = true; const i = dotAt(e); if (i >= 0) pick(i, dots[i]); });
-      svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; const i = dotAt(e); if (i >= 0) pick(i, dots[i]); });
-      window.addEventListener("pointerup", () => { down = false; });
+      svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = B.dotAt(e); if (i < 0) return; down = true; pos = 0; tip = null; enter(i); });
+      svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; tip = toSvg(e); const i = B.dotAt(e); if (i >= 0) enter(i); if (phase === "input") paintIn(); });
+      const up = () => { if (down && phase === "input") { down = false; tip = null; if (pos < path.length) fail(pos ? "Lifted too early" : "Start at the green dot", null); } };
+      svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
       newLevel();
     } },
 
@@ -927,7 +911,7 @@ const LEVELS = {
   reverse: [null, { ...grid(36, true), dur: 40 }, { ...grid(49, true), dur: 55, blurb: "Find 49 down to 1, one colour", hint: "FIND 49 DOWN TO 1. NO COLOUR HINTS" }],
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
-  pattern: [null, { dur: 55, blurb: "Longer paths on a bigger board" }, { dur: 60, blurb: "20 dots, long paths, fast reveal" }],
+  pattern: [null, { dur: 55, blurb: "Longer patterns, a fainter guide", hint: "THE GUIDE LINE IS FAINTER. TRACE GREEN TO GOLD" }, { dur: 60, blurb: "Up to 17 dots and a very faint guide", hint: "VERY FAINT GUIDE. TRACE GREEN TO GOLD WITHOUT A SLIP" }],
   relay: [null, { dur: 150, blurb: "Group game: longer chains on a bigger board" }, { dur: 180, blurb: "Group game: 20 dots, only 2 strikes" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
