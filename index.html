@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%A0%3C/text%3E%3C/svg%3E">
 <title>BrainGame: Live Brain Games for Groups, Free on Any Phone</title>
-<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 12 games, free, no signup, no install.">
+<meta name="description" content="Host a live brain-game party. Everyone joins with a phone, plays the same round at the same time, and the winner gets a podium. Or play solo. 11 games, free, no signup, no install.">
 <link rel="canonical" href="https://obatom199.github.io/BrainGame/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="BrainGame">
 <meta property="og:title" content="BrainGame: Live Brain Games for Groups">
-<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 12 games, free, no signup.">
+<meta property="og:description" content="Host a room, share the code, and everyone plays on their phone at the same time. 11 games, free, no signup.">
 <meta property="og:url" content="https://obatom199.github.io/BrainGame/">
 <meta property="og:image" content="https://obatom199.github.io/BrainGame/assets/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -917,7 +917,7 @@ const GAMES = {
       start();
     } }
 };
-const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "pattern", "relay", "stroop", "math", "odd", "seq", "word", "reaction"];
+const GAME_ORDER = ["schulte", "reverse", "orbit", "memory", "pattern", "stroop", "math", "odd", "seq", "word", "reaction"];
 
 /* ====================== difficulty levels ====================== */
 const LV = [{ name: "Normal", sub: "The standard round" }, { name: "Smarty", sub: "Harder, for sharp minds" }, { name: "Genius", sub: "For true brain athletes" }];
@@ -1382,6 +1382,8 @@ function hostLobby() {
         <div class="chips" id="pl"></div>
         <div class="label">Pick a game</div>
         <div class="gpick" id="gp">${GAME_ORDER.map(id => `<button class="gcard" data-g="${id}" style="--a:${GAMES[id].c[0]};--b:${GAMES[id].c[1]}">${gBadge(GAMES[id], "gi")}<b>${esc(GAMES[id].name)}</b><small>${esc(GAMES[id].blurb)}</small></button>`).join("")}</div>
+        <div id="pmw" style="display:none"><div class="label">Pattern mode</div>
+          <div class="lvls" id="pmodes" style="grid-template-columns:repeat(2,1fr)"><button class="lvbtn l1" data-m="pattern"><b>Timed race</b><small>Everyone plays at once</small></button><button class="lvbtn l2" data-m="relay"><b>Team relay</b><small>One chain, one dot each</small></button></div></div>
         <div class="label">Difficulty</div>
         <div class="lvls" id="lvs">${LV.map((l, i) => `<button class="lvbtn l${i}" data-l="${i}"><b>${l.name}</b><small>${l.sub}</small></button>`).join("")}</div>
         <div id="cw" style="display:none"><div class="label">Word category</div><div class="cats" id="cats">${CATS.map(c => `<button class="cat" data-c="${c.id}">${esc(c.label)}</button>`).join("")}</div></div>
@@ -1389,14 +1391,17 @@ function hostLobby() {
       </div>
     </div>`, () => {
       if (window.qrcode) { const q = window.qrcode(0, "M"); q.addData(joinURL()); q.make(); $("#qr").innerHTML = q.createSvgTag({ cellSize: 6, margin: 0, scalable: true }); } else $("#qr").style.display = "none";
-      $("#gp").addEventListener("click", e => { const b = e.target.closest(".gcard"); if (b) { Snd.soft(); H.room.game = b.dataset.g; H.room.seed = seedFor(hostLevel()); DB.updateRoom(H.code, { game: b.dataset.g, seed: H.room.seed, category: b.dataset.g === "word" ? (H.room.category || "words") : null }).catch(console.error); hostLobby(); } });
+      $("#gp").addEventListener("click", e => { const b = e.target.closest(".gcard"); if (b) { Snd.soft(); const gs = b.dataset.g === "pattern" && H.patMode === "relay" ? "relay" : b.dataset.g; H.room.game = gs; H.room.seed = seedFor(hostLevel()); DB.updateRoom(H.code, { game: gs, seed: H.room.seed, category: gs === "word" ? (H.room.category || "words") : null }).catch(console.error); hostLobby(); } });
+      $("#pmodes").addEventListener("click", e => { const b = e.target.closest(".lvbtn"); if (!b) return; Snd.soft(); H.patMode = b.dataset.m; H.room.game = H.patMode; H.room.seed = seedFor(hostLevel()); DB.updateRoom(H.code, { game: H.patMode, seed: H.room.seed }).catch(console.error); hostLobby(); });
       $("#lvs").addEventListener("click", e => { const b = e.target.closest(".lvbtn"); if (!b) return; Snd.soft(); H.level = +b.dataset.l; LS.set("bg-level", String(H.level)); H.room.seed = seedFor(H.level); DB.updateRoom(H.code, { seed: H.room.seed }).catch(console.error); hostLobby(); });
       $("#cats").addEventListener("click", e => { const b = e.target.closest(".cat"); if (b) { H.room.category = b.dataset.c; DB.updateRoom(H.code, { category: b.dataset.c }).catch(console.error); hostLobby(); } });
       $("#start").onclick = startRound;
     });
   const gid = r.game || "schulte", G = leveled(GAMES[gid] || GAMES.schulte, hostLevel()); paintGame(G);
   document.querySelectorAll(".lvbtn").forEach(b => b.classList.toggle("sel", +b.dataset.l === G.lvl));
-  document.querySelectorAll(".gcard").forEach(b => b.classList.toggle("sel", b.dataset.g === gid));
+  const isPat = gid === "pattern" || gid === "relay"; if (isPat) H.patMode = gid;
+  document.querySelectorAll(".gcard").forEach(b => b.classList.toggle("sel", b.dataset.g === gid || (isPat && b.dataset.g === "pattern")));
+  $("#pmw").style.display = isPat ? "" : "none"; document.querySelectorAll("#pmodes .lvbtn").forEach(b => b.classList.toggle("sel", b.dataset.m === gid));
   $("#cw").style.display = gid === "word" ? "" : "none";
   document.querySelectorAll(".cat").forEach(b => b.classList.toggle("sel", b.dataset.c === (r.category || "words")));
   setText("#pc", H.players.length); setText("#rc", H.players.filter(p => p.ready).length);
