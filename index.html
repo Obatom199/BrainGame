@@ -599,8 +599,8 @@ const missedHTML = g => { const m = (g && g.missed) || []; if (g && g.cur && !g.
 const routeSpec = (L, lv) => [{ cols: 3, rows: Math.min(3 + Math.floor(lv / 2), 4), holes: 0 }, { cols: 4, rows: Math.min(3 + Math.floor(lv / 2), 5), holes: Math.min(1 + Math.floor(lv / 3), 3) }, { cols: 5, rows: Math.min(4 + Math.floor(lv / 3), 5), holes: Math.min(2 + Math.floor(lv / 2), 5) }][L];
 const _pzMemo = new Map();
 const rlPuzzle = (seed, k, L) => { const key = seed + "|" + k + "|" + L; if (!_pzMemo.has(key)) { const sp = routeSpec(L, k); _pzMemo.set(key, routePuzzle(R(seed * 7 + k * 131, 0), sp.cols, sp.rows, sp.holes)); if (_pzMemo.size > 40) _pzMemo.delete(_pzMemo.keys().next().value); } return _pzMemo.get(key); };
-const rlCfg = L => ({ MAXS: [3, 3, 2][L], TURN: [20, 18, 16][L] * 1000 });
-/* The shared route lives in the room's category text as seed|puzzle|moves|route, so no database change is needed. */
+const rlCfg = L => ({ MAXS: [3, 3, 2][L], TURN: [40, 35, 30][L] * 1000 });
+/* One board per turn. The room's category text holds seed|board|failedFlag|route so everyone watches the mover live, with no database change. */
 const rlParse = room => { const a = String((room && room.category) || "").split("|"); if (a.length < 4 || a[0] !== String(room.seed)) return { k: 1, m: 0, route: null }; return { k: Math.max(1, +a[1] || 1), m: +a[2] || 0, route: a[3] ? a[3].split(",").map(Number) : null }; };
 const rlEnc = (room, k, m, route) => `${room.seed}|${k}|${m}|${route ? route.join(",") : ""}`;
 const rlOrder = (players, me) => { const list = (players || []).map(p => me && p.id === me.id ? { ...p, found: me.found, mistakes: me.mistakes } : p); if (me && !list.some(p => p.id === me.id)) list.push(me); return list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); };
@@ -737,46 +737,54 @@ const GAMES = {
       newLevel();
     } },
 
-  relay: { icon: "🔗", c: ["#ff5ea8", "#7b5cff"], name: "Pattern Relay", group: true, blurb: "Team puzzle: take turns adding a dot, plan the route together", hint: "TAKE TURNS ADDING THE NEXT DOT, GREEN TO GOLD. TALK IT OVER. A DEAD END IS A STRIKE", dur: 120, penalty: 3000, stat: p => `${p.found} dot${p.found === 1 ? "" : "s"}`,
+  relay: { icon: "🔗", c: ["#ff5ea8", "#7b5cff"], name: "Pattern Relay", group: true, blurb: "Team game: each player solves a whole board in turn. Three strikes and it is over", hint: "ONE BOARD EACH. JOIN EVERY DOT, GREEN TO GOLD, WHEN IT IS YOUR TURN. EVERYONE ELSE WATCHES", dur: 120, penalty: 3000, stat: p => `${p.found} board${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
       const cfg = rlCfg(c.lvl);
       el.innerHTML = `<div class="panel" id="rp"><div class="msg" id="pm"></div><div id="bd" data-mh="56"></div><div class="small" id="sk" style="margin-top:6px"></div></div>`;
       const bd = el.querySelector("#bd"), msg = el.querySelector("#pm"), panel = el.querySelector("#rp"), sk = el.querySelector("#sk");
-      let pb = null, pz = null, shownK = -1, sig = "", phase = "play", turnStart = now(), lastStrikes = -1, over = false, timers = [];
+      let pb = null, pz = null, shownK = -1, phase = "play", turnStart = now(), over = false, timers = [], down = false, vis = [], tip = null;
       const later = (fn, ms) => timers.push(setTimeout(fn, ms));
       const me = () => ({ id: P.id, name: P.name, avatar: P.avatar, found: c.s.score, mistakes: c.s.mistakes });
-      const state = () => { const r = rlParse(P.room), puz = rlPuzzle(c.seed, r.k, c.lvl), order = rlOrder(P.players, me()); return { k: r.k, m: r.m, puz, route: r.route || [puz.start], order, strikes: rlStrikes(order), turn: order[r.m % Math.max(1, order.length)] }; };
-      const write = (k, m, route) => { const cat = rlEnc(P.room, k, m, route); P.room.category = cat; DB.updateRoom(P.code, { category: cat }).catch(console.error); };
+      const state = () => { const r = rlParse(P.room), puz = rlPuzzle(c.seed, r.k, c.lvl), order = rlOrder(P.players, me()); return { k: r.k, f: r.m, puz, route: r.route || [puz.start], order, strikes: rlStrikes(order), turn: order[(r.k - 1) % Math.max(1, order.length)] }; };
+      const write = (k, f, route) => { const cat = rlEnc(P.room, k, f, route); P.room.category = cat; if (!P.solo) DB.updateRoom(P.code, { category: cat }).catch(console.error); };
+      const X = i => (i % pz.cols) * 100 + 50, Y = i => Math.floor(i / pz.cols) * 100 + 50;
+      const paintMine = () => { pb.paint(vis); if (tip && vis.length) pb.B.svg.querySelector("polyline").setAttribute("points", vis.map(i => `${X(i)},${Y(i)}`).join(" ") + ` ${tip.x},${tip.y}`); };
       function ensureBoard(k, puz) {
-        if (k === shownK) return; shownK = k; pz = puz; pb = puzzleBoard(bd, pz);
-        pb.B.svg.addEventListener("pointerdown", e => {
-          if (phase !== "play" || !c.active()) return; const s = state(); if (!s.turn || s.turn.id !== P.id) return;
-          e.preventDefault(); const i = pb.B.dotAt(e); if (i < 0) return; const cur = s.route[s.route.length - 1];
-          if (i === cur || s.route.includes(i) || !rlNbs(pz, cur).includes(i)) return;
-          move(i, s);
-        });
+        shownK = k; pz = puz; pb = puzzleBoard(bd, pz); down = false; vis = []; tip = null; turnStart = now();
+        const svg = pb.B.svg;
+        svg.addEventListener("pointerdown", e => { const s = state(); if (phase !== "play" || !c.active() || !s.turn || s.turn.id !== P.id) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = pb.B.dotAt(e); if (i !== pz.start) { if (i >= 0) msg.textContent = "Start at the green dot"; return; } down = true; vis = [i]; tip = null; write(s.k, 0, vis); paintMine(); Snd.soft(); });
+        svg.addEventListener("pointermove", e => { if (!down || phase !== "play" || !c.active()) return; const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height); tip = { x: (e.clientX - b.left - (b.width - vb.width * sc) / 2) / sc, y: (e.clientY - b.top - (b.height - vb.height * sc) / 2) / sc }; const i = pb.B.dotAt(e); if (i >= 0) enter(i); if (down) paintMine(); });
+        const up = () => { if (down) { down = false; tip = null; fail("Lifted too early"); } };
+        svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
       }
-      function move(i, s) {
-        const nr = s.route.concat(i), total = pz.open.filter(Boolean).length, m = s.m + 1;
-        c.hit(pb.B.dots[i]); sig = "";
-        if (nr.length === total && i === pz.end) { msg.textContent = "Puzzle solved!"; write(s.k + 1, m, null); return; }
-        const stuck = !rlNbs(pz, i).some(j => !nr.includes(j));
-        if (i === pz.end || stuck) { c.miss(pb.B.svg); write(s.k, m, null); return; }
-        write(s.k, m, nr);
+      function fail(why) { const s = state(); down = false; tip = null; vis = []; c.miss(pb.B.svg); sig = ""; write(s.k + 1, 1, null); }
+      function enter(i) {
+        const cur = vis[vis.length - 1]; if (i === cur) return;
+        const total = pz.open.filter(Boolean).length;
+        if (vis.includes(i)) { if (i !== vis[vis.length - 2]) fail("Blocked"); return; }
+        if (!rlNbs(pz, cur).includes(i)) return;
+        vis.push(i); const k = state().k;
+        if (vis.length === total) { if (i === pz.end) { down = false; tip = null; c.hit(pb.B.dots[i]); pb.paint(vis); msg.textContent = "Board solved!"; write(k + 1, 0, null); } else fail("Wrong finish"); return; }
+        if (i === pz.end) return fail("Gold is the last stop");
+        Snd.soft(); write(k, 0, vis);
+        if (!rlNbs(pz, i).some(j => !vis.includes(j))) fail("Dead end");
       }
+      let sig = "";
       const iv = setInterval(() => {
         if (!el.isConnected) { clearInterval(iv); timers.forEach(clearTimeout); return; }
         if (!c.active() || over) return;
-        const s = state(); ensureBoard(s.k, s.puz);
-        sk.textContent = relayStrikeText(s, cfg) + ` · Puzzles solved: ${s.k - 1}`;
-        if (s.strikes >= cfg.MAXS) { over = true; phase = "end"; msg.textContent = "Out of strikes!"; setTimeout(() => c.finish(), 1200); return; }
-        if (lastStrikes < 0) lastStrikes = s.strikes;
-        if (s.strikes > lastStrikes) { lastStrikes = s.strikes; phase = "reveal"; msg.textContent = "Strike! Here is a route that works"; pb.paint(pz.sol, "#ff4d5e"); later(() => { phase = "play"; sig = ""; turnStart = now(); }, 2600); return; }
-        if (phase !== "play") return;
-        const g = s.k + ":" + s.m + ":" + s.route.length; if (g !== sig) { sig = g; turnStart = now(); pb.paint(s.route); }
+        const s = state();
+        sk.textContent = relayStrikeText(s, cfg) + ` · Boards played: ${s.k - 1}`;
+        if (s.strikes >= cfg.MAXS && phase !== "reveal") { over = true; phase = "end"; msg.textContent = "Out of strikes!"; setTimeout(() => c.finish(), 1500); return; }
+        if (phase === "reveal") return;
+        if (s.k !== shownK) {
+          if (shownK > 0 && s.f === 1 && pz) { phase = "reveal"; msg.textContent = "Strike! Here is a route that works"; pb.paint(pz.sol, "#ff4d5e"); panel.classList.remove("myturn"); later(() => { phase = "play"; const t = state(); ensureBoard(t.k, t.puz); }, 2600); return; }
+          ensureBoard(s.k, s.puz);
+        }
         const mine = s.turn && s.turn.id === P.id; panel.classList.toggle("myturn", !!mine);
-        msg.textContent = mine ? "YOUR TURN: tap the next dot" : `${s.turn ? s.turn.name : "..."}'s turn. Talk it over!`;
-        if (mine && now() - turnStart > cfg.TURN) { turnStart = now(); c.miss(pb.B.svg); write(s.k, s.m + 1, s.route.length > 1 ? s.route : null); }
+        const g = s.k + ":" + s.route.length; if (!(mine && down) && g !== sig) { sig = g; pb.paint(s.route); }
+        msg.textContent = mine ? (down ? "Keep going, one stroke" : "YOUR BOARD: join every dot, green to gold") : `${s.turn ? s.turn.name : "..."} is playing. Watch and help!`;
+        if (mine && now() - turnStart > cfg.TURN) { turnStart = now(); fail("Too slow"); }
       }, 120);
     } },
 
@@ -952,7 +960,7 @@ const LEVELS = {
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
   pattern: [null, { dur: 85, blurb: "Bigger, odd-shaped boards with more dead ends", hint: "ODD-SHAPED BOARD. PLAN THE ROUTE, JOIN EVERY DOT, GREEN TO GOLD" }, { dur: 100, blurb: "Wide, gappy boards full of traps", hint: "GAPPY BOARD FULL OF DEAD ENDS. PLAN THE WHOLE ROUTE FIRST" }],
-  relay: [null, { dur: 150, blurb: "Group game: longer chains on a bigger board" }, { dur: 180, blurb: "Group game: 20 dots, only 2 strikes" }],
+  relay: [null, { dur: 150, blurb: "Team game: bigger boards, one each" }, { dur: 180, blurb: "Team game: gappy 5-wide boards, only 2 strikes" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
   odd: [null, { dur: 35, blurb: "Subtler shades, bigger grid" }, { dur: 40, blurb: "Very subtle shades, huge grid" }],
@@ -1093,7 +1101,7 @@ function showSolo() {
       <section><h2>Pick a game</h2>
         <div class="lvls inl" id="slv">${LV.map((l, i) => `<button class="lvbtn l${i} ${i === lv0 ? "sel" : ""}" data-l="${i}"><b>${l.name}</b><small>${l.sub}</small></button>`).join("")}</div>
         <div class="cats" id="scats" style="justify-content:center;margin:0"><span class="small" style="align-self:center">Word game:</span>${CATS.map(c => `<button class="cat ${c.id === cat ? "sel" : ""}" data-c="${c.id}">${esc(c.label)}</button>`).join("")}</div>
-        <div class="ggrid sgrid">${GAME_ORDER.filter(x => !GAMES[x].group).map(id => `<button class="gtile play" data-g="${id}" style="--a:${GAMES[id].c[0]};--b:${GAMES[id].c[1]}">${gBadge(GAMES[id])}<h3>${esc(GAMES[id].name)}</h3><p>${esc(GAMES[id].blurb)}</p><span class="pb">${esc(bestOf(id, lv0))}</span></button>`).join("")}</div>
+        <div class="ggrid sgrid">${[...GAME_ORDER.filter(x => !GAMES[x].group), ...(params.has("practice") ? ["relay"] : [])].map(id => `<button class="gtile play" data-g="${id}" style="--a:${GAMES[id].c[0]};--b:${GAMES[id].c[1]}">${gBadge(GAMES[id])}<h3>${esc(GAMES[id].name)}</h3><p>${esc(GAMES[id].blurb)}</p><span class="pb">${esc(bestOf(id, lv0))}</span></button>`).join("")}</div>
       </section>
       <footer class="foot"><p><a class="small" href="./">Back to BrainGame</a></p>${builtBy()}</footer>
     </div>`, () => {
@@ -1441,16 +1449,22 @@ function hostCountdown(n) {
   setText("#hc", n); if (H.lastCd !== n) { H.lastCd = n; Snd.beep(); const e = $("#hc"); if (e) { e.classList.remove("tickin"); void e.offsetWidth; e.classList.add("tickin"); } }
 }
 function hostRelay(r, G) {
-  const rl = $("#rl"); if (!rl) return; const cfg = rlCfg(G.lvl), pr = rlParse(r), pz = rlPuzzle(r.seed, pr.k, G.lvl), route = pr.route || [pz.start], order = rlOrder(H.players, null), strikes = rlStrikes(order), turn = order.length ? order[pr.m % order.length] : null;
-  if (!H.rb) { rl.innerHTML = `<div class="turn" id="rt"></div><div id="rbd" data-mh="42"></div><div class="small" id="rs"></div>`; H.rb = { k: -1, pb: null }; }
-  if (H.rb.k !== pr.k) { H.rb.k = pr.k; H.rb.pb = puzzleBoard(rl.querySelector("#rbd"), pz); }
+  const rl = $("#rl"); if (!rl) return; const cfg = rlCfg(G.lvl), pr = rlParse(r), order = rlOrder(H.players, null), strikes = rlStrikes(order), turn = order.length ? order[(pr.k - 1) % order.length] : null, now_ = now();
+  if (!H.rb) { rl.innerHTML = `<div class="turn" id="rt"></div><div id="rbd" data-mh="42"></div><div class="small" id="rs"></div>`; H.rb = { k: -1, pb: null, pz: null, until: 0 }; }
+  if (H.rb.until > now_) return;
+  if (H.rb.k !== pr.k) {
+    if (H.rb.k > 0 && pr.f === 1 && H.rb.pz) { H.rb.pb.paint(H.rb.pz.sol, "#ff4d5e"); H.rb.until = now_ + 2600; H.rb.k = pr.k; H.rb.pz = null; setText("#rt", "Strike! Here is a route that works"); return; }
+    H.rb.k = pr.k; H.rb.pz = rlPuzzle(r.seed, pr.k, G.lvl); H.rb.pb = puzzleBoard(rl.querySelector("#rbd"), H.rb.pz);
+  }
+  if (!H.rb.pz) { H.rb.pz = rlPuzzle(r.seed, pr.k, G.lvl); H.rb.pb = puzzleBoard(rl.querySelector("#rbd"), H.rb.pz); }
+  const pz = H.rb.pz, route = pr.route || [pz.start];
   H.rb.pb.paint(route);
-  setText("#rt", turn ? `${turn.avatar || ""} ${turn.name}'s turn` : "");
-  setText("#rs", relayStrikeText({ strikes }, cfg) + ` · Puzzles solved: ${pr.k - 1} · Dots joined: ${route.length}/${pz.open.filter(Boolean).length}`);
-  // stalled turn (phone closed): the host records a strike and passes the turn
-  const sig = pr.k + ":" + pr.m + ":" + route.length + ":" + r.seed, now_ = now();
+  setText("#rt", turn ? `${turn.avatar || ""} ${turn.name}'s board` : "");
+  setText("#rs", relayStrikeText({ strikes }, cfg) + ` · Boards played: ${pr.k - 1} · Dots joined: ${route.length}/${pz.open.filter(Boolean).length}`);
+  // stalled turn (phone closed): the host records a strike and moves on to the next board
+  const sig = pr.k + ":" + route.length + ":" + r.seed;
   if (!H.rp || H.rp.sig !== sig) H.rp = { sig, at: now_ };
-  else if (now_ - H.rp.at > cfg.TURN + 12000 && turn && strikes < cfg.MAXS) { H.rp.at = now_; const cat = rlEnc(r, pr.k, pr.m + 1, pr.route); r.category = cat; DB.updateRoom(H.code, { category: cat }).catch(console.error); DB.updatePlayer(turn.id, { mistakes: (turn.mistakes || 0) + 1 }).catch(console.error); }
+  else if (now_ - H.rp.at > cfg.TURN + 10000 && turn && strikes < cfg.MAXS) { H.rp.at = now_; const cat = rlEnc(r, pr.k + 1, 1, null); r.category = cat; DB.updateRoom(H.code, { category: cat }).catch(console.error); DB.updatePlayer(turn.id, { mistakes: (turn.mistakes || 0) + 1 }).catch(console.error); }
 }
 function hostPlaying(t) {
   const r = H.room, G = gameOf(r), dur = r.duration || 25; paintGame(G);
