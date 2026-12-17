@@ -627,10 +627,45 @@ const makeBoard = (root, cfg) => {
   root.innerHTML = `<svg viewBox="0 0 ${COLS * 100} ${ROWS * 100}" style="width:100%;max-height:${root.dataset.mh || 58}vh;touch-action:none;display:block;margin:0 auto" aria-label="Pattern grid"><polyline fill="none" stroke="#ffd23f" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" points=""/>${Array.from({ length: N }, (_, i) => `<circle class="pdot" data-i="${i}" cx="${X(i)}" cy="${Y(i)}" r="24" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.75)" stroke-width="4"/>`).join("")}</svg>`;
   const svg = root.querySelector("svg"), line = svg.querySelector("polyline"), dots = [...svg.querySelectorAll(".pdot")];
   const paint = (path, upto, col) => { const sub = path.slice(0, upto); line.setAttribute("stroke", col || "#ffd23f"); line.setAttribute("points", sub.map(i => `${X(i)},${Y(i)}`).join(" ")); dots.forEach((d, i) => d.setAttribute("fill", sub.includes(i) ? (col ? "#ff4d5e" : "#ffd23f") : "rgba(255,255,255,.06)")); };
-  const dotAt = e => { const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height), ox = (b.width - vb.width * sc) / 2, oy = (b.height - vb.height * sc) / 2, x = (e.clientX - b.left - ox) / sc, y = (e.clientY - b.top - oy) / sc; let best = -1, bd = 1e9; dots.forEach((_, i) => { const d = Math.hypot(x - X(i), y - Y(i)); if (d < bd) { bd = d; best = i; } }); return bd <= 40 ? best : -1; };
+  const dotAt = e => { const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height), ox = (b.width - vb.width * sc) / 2, oy = (b.height - vb.height * sc) / 2, x = (e.clientX - b.left - ox) / sc, y = (e.clientY - b.top - oy) / sc; let best = -1, bd = 1e9; dots.forEach((dd, i) => { if (dd.dataset.h) return; const d = Math.hypot(x - X(i), y - Y(i)); if (d < bd) { bd = d; best = i; } }); return bd <= 40 ? best : -1; };
   return { svg, dots, paint, dotAt };
 };
 const relayStrikeText = (st, cfg) => "Strikes " + "✕".repeat(Math.min(st.strikes, cfg.MAXS)) + "○".repeat(Math.max(0, cfg.MAXS - st.strikes));
+
+/* ====================== route puzzles (Pattern Lock) ====================== */
+const hamSolve = (open, COLS, ROWS, start, end, cap) => {
+  const N = COLS * ROWS, total = open.filter(Boolean).length, vis = new Array(N).fill(false), path = [start]; vis[start] = true; let nodes = 0;
+  const nb = i => { const x = i % COLS, y = Math.floor(i / COLS), o = []; if (y > 0) o.push(i - COLS); if (x > 0) o.push(i - 1); if (x < COLS - 1) o.push(i + 1); if (y < ROWS - 1) o.push(i + COLS); return o.filter(j => open[j]); };
+  const go = cur => {
+    if (++nodes > cap) return false;
+    if (path.length === total) return cur === end;
+    if (cur === end) return false;
+    for (const j of nb(cur)) {
+      if (vis[j]) continue;
+      vis[j] = true; path.push(j);
+      let ok = true;
+      for (let u = 0; u < N && ok; u++) if (open[u] && !vis[u] && u !== end) { let free = 0; for (const w of nb(u)) if (!vis[w] || w === j) free++; if (free === 0) ok = false; }
+      if (ok && go(j)) return true;
+      vis[j] = false; path.pop();
+    }
+    return false;
+  };
+  return go(start) ? path.slice() : null;
+};
+const connected = (open, COLS, ROWS, from) => { const seen = new Set([from]), q = [from]; while (q.length) { const i = q.pop(), x = i % COLS, y = Math.floor(i / COLS); for (const j of [y > 0 ? i - COLS : -1, x > 0 ? i - 1 : -1, x < COLS - 1 ? i + 1 : -1, y < ROWS - 1 ? i + COLS : -1]) if (j >= 0 && open[j] && !seen.has(j)) { seen.add(j); q.push(j); } } return seen.size === open.filter(Boolean).length; };
+const routePuzzle = (r, COLS, ROWS, holes) => {
+  const N = COLS * ROWS;
+  for (let at = 0; at < 60; at++) {
+    const open = new Array(N).fill(true), h = Math.min(holes, N - 6);
+    for (let k = 0, t = 0; k < h && t < 200; t++) { const i = Math.floor(r() * N); if (open[i]) { open[i] = false; k++; } }
+    const top = []; for (let x = 0; x < COLS; x++) if (open[x]) top.push(x); if (!top.length) continue;
+    const start = top[Math.floor(r() * top.length)]; if (!connected(open, COLS, ROWS, start)) continue;
+    const cells = []; open.forEach((o, i) => { if (o && i !== start) cells.push(i); });
+    for (let tr = 0; tr < 6; tr++) { const end = cells[Math.floor(r() * cells.length)], sol = hamSolve(open, COLS, ROWS, start, end, 40000); if (sol) return { open, start, end, sol }; }
+  }
+  const open = new Array(N).fill(true), sol = []; for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) sol.push(y * COLS + (y % 2 ? COLS - 1 - x : x));
+  return { open, start: sol[0], end: sol[sol.length - 1], sol };
+};
 
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
@@ -665,40 +700,43 @@ const GAMES = {
       newLevel();
     } },
 
-  pattern: { icon: "🔐", c: ["#7b5cff", "#00d1b2"], name: "Pattern Lock", blurb: "Trace the pattern from the green dot to the end. One slip and you miss", hint: "TRACE FROM THE GREEN DOT TO THE END IN ONE STROKE. LEAVE THE LINE AND YOU MISS", dur: 50, penalty: 3000, stat: p => `${p.found} pattern${p.found === 1 ? "" : "s"}`,
+  pattern: { icon: "🔐", c: ["#7b5cff", "#00d1b2"], name: "Pattern Lock", blurb: "Join every dot in one stroke, from green to gold. Plan it or get blocked", hint: "JOIN EVERY DOT IN ONE STROKE, GREEN TO GOLD. NO DOT TWICE. A DEAD END IS A MISS", dur: 70, penalty: 3000, stat: p => `${p.found} pattern${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
-      const L = c.lvl, COLS = [3, 3, 4][L], ROWS = 5, BASE = [5, 7, 9][L], CAP = [11, 13, 17][L], GA = [.75, .5, .32][L];
-      let level = c.s.score + 1, attempt = 0, phase = "input", path = [], pos = 0, timers = [], down = false, tip = null;
+      const L = c.lvl;
+      const spec = lv => [{ cols: 3, rows: Math.min(3 + Math.floor(lv / 2), 4), holes: 0 }, { cols: 4, rows: Math.min(3 + Math.floor(lv / 2), 5), holes: Math.min(1 + Math.floor(lv / 3), 3) }, { cols: 5, rows: Math.min(4 + Math.floor(lv / 3), 5), holes: Math.min(2 + Math.floor(lv / 2), 5) }][L];
+      let level = c.s.score + 1, attempt = 0, phase = "input", pz = null, B = null, svg = null, line = null, vis = [], timers = [], down = false, tip = null, COLS = 3, ROWS = 3;
       el.innerHTML = `<div class="panel"><div class="msg" id="pm"></div><div id="bd" data-mh="62"></div></div>`;
-      const msg = el.querySelector("#pm"), B = makeBoard(el.querySelector("#bd"), { COLS, ROWS }), svg = B.svg, line = svg.querySelector("polyline");
-      const guide = document.createElementNS("http://www.w3.org/2000/svg", "polyline"); guide.setAttribute("fill", "none"); guide.setAttribute("stroke-width", "14"); guide.setAttribute("stroke-linecap", "round"); guide.setAttribute("stroke-linejoin", "round"); guide.setAttribute("stroke", "rgba(255,255,255," + GA * .55 + ")"); svg.insertBefore(guide, line);
-      const X = i => (i % COLS) * 100 + 50, Y = i => Math.floor(i / COLS) * 100 + 50;
+      const msg = el.querySelector("#pm"), root = el.querySelector("#bd");
       const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
-      const paintIn = () => { B.paint(path, pos); if (tip && pos > 0) line.setAttribute("points", path.slice(0, pos).map(i => `${X(i)},${Y(i)}`).join(" ") + ` ${tip.x},${tip.y}`); };
+      const X = i => (i % COLS) * 100 + 50, Y = i => Math.floor(i / COLS) * 100 + 50;
+      const nbs = i => { const x = i % COLS, y = Math.floor(i / COLS), o = []; if (y > 0) o.push(i - COLS); if (x > 0) o.push(i - 1); if (x < COLS - 1) o.push(i + 1); if (y < ROWS - 1) o.push(i + COLS); return o.filter(j => pz.open[j]); };
+      const total = () => pz.open.filter(Boolean).length;
+      const paintIn = (col) => { B.paint(vis, vis.length, col); if (tip && vis.length && !col) line.setAttribute("points", vis.map(i => `${X(i)},${Y(i)}`).join(" ") + ` ${tip.x},${tip.y}`); B.dots[pz.start].setAttribute("stroke", "#2fd37a"); B.dots[pz.end].setAttribute("stroke", "#ffd23f"); };
       function newLevel() {
         timers.forEach(clearTimeout); timers = [];
         if (!el.isConnected || !c.active()) return;
-        phase = "input"; pos = 0; down = false; tip = null; B.paint([], 0);
-        const r = R(c.seed * 7 + level * 131 + attempt, c.s.mistakes); let n = Math.min(BASE + level - 1, CAP), pth = null;
-        while (!pth && n >= 4) { pth = patBuild(r, n, COLS, ROWS); n--; }
-        path = pth; guide.setAttribute("points", path.map(i => `${X(i)},${Y(i)}`).join(" "));
-        B.dots.forEach(d => { d.setAttribute("stroke", "rgba(255,255,255,.75)"); d.setAttribute("stroke-width", "4"); });
-        B.dots[path[0]].setAttribute("stroke", "#2fd37a"); B.dots[path[0]].setAttribute("stroke-width", "8");
-        B.dots[path[path.length - 1]].setAttribute("stroke", "#ffd23f"); B.dots[path[path.length - 1]].setAttribute("stroke-width", "8");
-        msg.textContent = `Pattern ${level}: trace green to gold`;
+        const sp = spec(level), r = R(c.seed * 7 + level * 131 + attempt, c.s.mistakes);
+        pz = routePuzzle(r, sp.cols, sp.rows, sp.holes); COLS = sp.cols; ROWS = sp.rows; vis = []; down = false; tip = null; phase = "input";
+        B = makeBoard(root, { COLS, ROWS }); svg = B.svg; line = svg.querySelector("polyline");
+        B.dots.forEach((d, i) => { if (!pz.open[i]) { d.dataset.h = "1"; d.setAttribute("opacity", "0"); const bx = document.createElementNS("http://www.w3.org/2000/svg", "rect"); bx.setAttribute("x", X(i) - 22); bx.setAttribute("y", Y(i) - 22); bx.setAttribute("width", 44); bx.setAttribute("height", 44); bx.setAttribute("rx", 8); bx.setAttribute("fill", "rgba(255,77,94,.28)"); bx.setAttribute("stroke", "rgba(255,77,94,.7)"); bx.setAttribute("stroke-width", "3"); svg.insertBefore(bx, line); } });
+        B.paint([], 0); B.dots[pz.start].setAttribute("stroke", "#2fd37a"); B.dots[pz.start].setAttribute("stroke-width", "8"); B.dots[pz.end].setAttribute("stroke", "#ffd23f"); B.dots[pz.end].setAttribute("stroke-width", "8");
+        svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = B.dotAt(e); if (i !== pz.start) { if (i >= 0) msg.textContent = "Start at the green dot"; return; } down = true; vis = [i]; tip = null; paintIn(); Snd.soft(); });
+        svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height); tip = { x: (e.clientX - b.left - (b.width - vb.width * sc) / 2) / sc, y: (e.clientY - b.top - (b.height - vb.height * sc) / 2) / sc }; const i = B.dotAt(e); if (i >= 0) enter(i); if (phase === "input") paintIn(); });
+        const up = () => { if (down && phase === "input") { down = false; tip = null; fail("Lifted too early"); } };
+        svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
+        msg.textContent = `Puzzle ${level}: join every dot, green to gold`;
       }
-      function fail(why, d) {
-        phase = "wait"; down = false; tip = null; c.miss(d || svg); attempt++; msg.textContent = why; B.paint(path, pos, "#ff4d5e"); later(newLevel, 1300);
-      }
-      function toSvg(e) { const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height); return { x: (e.clientX - b.left - (b.width - vb.width * sc) / 2) / sc, y: (e.clientY - b.top - (b.height - vb.height * sc) / 2) / sc }; }
+      function fail(why) { phase = "wait"; down = false; tip = null; c.miss(svg); attempt++; msg.textContent = why + ". A route that works is in red"; B.paint(pz.sol, pz.sol.length, "#ff4d5e"); later(newLevel, 2200); }
       function enter(i) {
-        if (i === path[pos]) { pos++; if (pos === path.length) { phase = "wait"; down = false; tip = null; B.paint(path, pos); c.hit(B.dots[i]); level++; attempt = 0; msg.textContent = "Perfect!"; later(newLevel, 600); } else { Snd.soft(); paintIn(); } }
-        else if (i !== path[pos - 1]) fail("Blocked! You left the line", B.dots[i]);
+        const cur = vis[vis.length - 1]; if (i === cur) return;
+        if (vis.includes(i)) { if (i !== vis[vis.length - 2]) fail("Blocked. You already used that dot"); return; }
+        if (!nbs(cur).includes(i)) return;
+        if (i === pz.end && vis.length + 1 < total()) { vis.push(i); paintIn(); return fail("Gold is the last stop. Dots were left out"); }
+        vis.push(i);
+        if (vis.length === total()) { if (i === pz.end) { phase = "wait"; down = false; tip = null; paintIn(); c.hit(B.dots[i]); level++; attempt = 0; msg.textContent = "Perfect!"; later(newLevel, 700); } else fail("Wrong finish. End on the gold dot"); return; }
+        Snd.soft(); paintIn();
+        if (!nbs(i).some(j => !vis.includes(j))) fail("Dead end. No way forward");
       }
-      svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = B.dotAt(e); if (i < 0) return; down = true; pos = 0; tip = null; enter(i); });
-      svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; tip = toSvg(e); const i = B.dotAt(e); if (i >= 0) enter(i); if (phase === "input") paintIn(); });
-      const up = () => { if (down && phase === "input") { down = false; tip = null; if (pos < path.length) fail(pos ? "Lifted too early" : "Start at the green dot", null); } };
-      svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
       newLevel();
     } },
 
@@ -911,7 +949,7 @@ const LEVELS = {
   reverse: [null, { ...grid(36, true), dur: 40 }, { ...grid(49, true), dur: 55, blurb: "Find 49 down to 1, one colour", hint: "FIND 49 DOWN TO 1. NO COLOUR HINTS" }],
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
-  pattern: [null, { dur: 55, blurb: "Longer patterns, a fainter guide", hint: "THE GUIDE LINE IS FAINTER. TRACE GREEN TO GOLD" }, { dur: 60, blurb: "Up to 17 dots and a very faint guide", hint: "VERY FAINT GUIDE. TRACE GREEN TO GOLD WITHOUT A SLIP" }],
+  pattern: [null, { dur: 85, blurb: "Bigger board, blocked cells, harder routes", hint: "BLOCKED CELLS FORCE A SMART ROUTE. JOIN EVERY DOT, GREEN TO GOLD" }, { dur: 100, blurb: "5 wide board, many blocked cells, tough routes", hint: "MANY BLOCKED CELLS. PLAN THE WHOLE ROUTE BEFORE YOU START" }],
   relay: [null, { dur: 150, blurb: "Group game: longer chains on a bigger board" }, { dur: 180, blurb: "Group game: 20 dots, only 2 strikes" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
