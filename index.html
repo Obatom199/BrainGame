@@ -704,7 +704,7 @@ const GAMES = {
     mount(el, c) {
       const L = c.lvl;
       const spec = lv => [{ cols: 3, rows: Math.min(3 + Math.floor(lv / 2), 4), holes: 0 }, { cols: 4, rows: Math.min(3 + Math.floor(lv / 2), 5), holes: Math.min(1 + Math.floor(lv / 3), 3) }, { cols: 5, rows: Math.min(4 + Math.floor(lv / 3), 5), holes: Math.min(2 + Math.floor(lv / 2), 5) }][L];
-      let level = c.s.score + 1, attempt = 0, phase = "input", pz = null, B = null, svg = null, line = null, vis = [], timers = [], down = false, tip = null, COLS = 3, ROWS = 3;
+      let level = c.s.score + 1, attempt = 0, shownAt = 0, phase = "input", pz = null, B = null, svg = null, line = null, vis = [], timers = [], down = false, tip = null, COLS = 3, ROWS = 3;
       el.innerHTML = `<div class="panel"><div class="msg" id="pm"></div><div id="bd" data-mh="62"></div></div>`;
       const msg = el.querySelector("#pm"), root = el.querySelector("#bd");
       const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
@@ -720,13 +720,19 @@ const GAMES = {
         B = makeBoard(root, { COLS, ROWS }); svg = B.svg; line = svg.querySelector("polyline");
         B.dots.forEach((d, i) => { if (!pz.open[i]) { d.dataset.h = "1"; d.setAttribute("opacity", "0"); } });
         B.paint([], 0); B.dots[pz.start].setAttribute("stroke", "#2fd37a"); B.dots[pz.start].setAttribute("stroke-width", "8"); B.dots[pz.end].setAttribute("stroke", "#ffd23f"); B.dots[pz.end].setAttribute("stroke-width", "8");
-        svg.addEventListener("pointerdown", e => { if (phase !== "input" || !c.active()) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = B.dotAt(e); if (i !== pz.start) { if (i >= 0) msg.textContent = "Start at the green dot"; return; } down = true; vis = [i]; tip = null; paintIn(); Snd.soft(); });
+        svg.addEventListener("pointerdown", e => { if (phase === "reveal" && now() - shownAt > 700) { e.preventDefault(); newLevel(); return; } if (phase !== "input" || !c.active()) return; e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch (_) {} const i = B.dotAt(e); if (i !== pz.start) { if (i >= 0) msg.textContent = "Start at the green dot"; return; } down = true; vis = [i]; tip = null; paintIn(); Snd.soft(); });
         svg.addEventListener("pointermove", e => { if (!down || phase !== "input" || !c.active()) return; const b = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, sc = Math.min(b.width / vb.width, b.height / vb.height); tip = { x: (e.clientX - b.left - (b.width - vb.width * sc) / 2) / sc, y: (e.clientY - b.top - (b.height - vb.height * sc) / 2) / sc }; const i = B.dotAt(e); if (i >= 0) enter(i); if (phase === "input") paintIn(); });
         const up = () => { if (down && phase === "input") { down = false; tip = null; fail("Lifted too early"); } };
         svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up);
         msg.textContent = `Puzzle ${level}: join every dot, green to gold`;
       }
-      function fail(why) { phase = "wait"; down = false; tip = null; c.miss(svg); attempt++; msg.textContent = why + ". A route that works is in red"; B.paint(pz.sol, pz.sol.length, "#ff4d5e"); later(newLevel, 2200); }
+      function fail(why) {
+        phase = "reveal"; down = false; tip = null; c.miss(svg); attempt++; shownAt = now();
+        msg.innerHTML = `${esc(why)}.<br><span class="gold">Here is a route that works</span> <small style="opacity:.7">(tap to continue)</small>`;
+        B.paint([], 0); B.dots[pz.start].setAttribute("stroke", "#2fd37a"); B.dots[pz.end].setAttribute("stroke", "#ffd23f");
+        pz.sol.forEach((_, k) => later(() => { if (phase === "reveal") B.paint(pz.sol.slice(0), k + 1, "#ff4d5e"); }, 120 + k * 110));
+        later(() => { if (phase === "reveal") newLevel(); }, 600 + pz.sol.length * 110 + 2600);
+      }
       function enter(i) {
         const cur = vis[vis.length - 1]; if (i === cur) return;
         if (vis.includes(i)) { if (i !== vis[vis.length - 2]) fail("Blocked. You already used that dot"); return; }
