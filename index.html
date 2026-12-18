@@ -673,7 +673,7 @@ const routePuzzle = (r, COLS, ROWS, holes) => {
 
 /* ====================== Cup Shuffle: seeded plan ====================== */
 const CUP_ROWS = 4, CUP_COLS = 5, CUP_A = CUP_ROWS / CUP_COLS, CUP_S = 0.155;
-const CUP_CFG = L => ({ STEP: [700, 560, 420][L], PAUSE: [140, 80, 20][L], BASE: [8, 10, 12][L], PAIRS: [2, 3, 4][L], MIX: [["swap", "swap", "swap", "swap", "brick", "wave"], ["swap", "swap", "swap", "tri", "brick", "wave", "stagger", "grid"], ["swap", "swap", "tri", "tri", "wave", "stagger", "spread", "grid"]][L] });
+const CUP_CFG = L => ({ STEP: [540, 430, 320][L], PAUSE: [90, 50, 0][L], BASE: [10, 11, 13][L], PAIRS: [3, 4, 5][L], MIX: [["swap", "swap", "swap", "tri", "brick", "wave"], ["swap", "swap", "tri", "tri", "wave", "stagger", "grid"], ["swap", "tri", "tri", "tri", "wave", "stagger", "spread", "grid"]][L] });
 /* Positions are in board-width units: x from 0 to 1, y from 0 to CUP_A (the board is 5 wide, 4 tall). */
 const cupPoints = (kind, n, r) => {
   /* gentle formations that never stack cups on top of each other: every cup stays near its own spot */
@@ -852,7 +852,7 @@ const GAMES = {
       }, 120);
     } },
 
-  cups: { icon: "🥤", c: ["#ffb400", "#0ea5e9"], name: "Gold Cup", blurb: "Keep your eyes on the gold ball through the shuffle, then name its cup", hint: "WATCH THE GOLD BALL. FOLLOW ITS CUP THROUGH THE SHUFFLE. TAP IT WHEN THE NUMBERS APPEAR", dur: 100, penalty: 3000, stat: p => `${p.found} round${p.found === 1 ? "" : "s"}`,
+  cups: { icon: "🥤", c: ["#ffb400", "#0ea5e9"], name: "Gold Cup", noStreak: true, blurb: "Keep your eyes on the gold ball through the shuffle, then name its cup", hint: "WATCH THE GOLD BALL. FOLLOW ITS CUP THROUGH THE SHUFFLE. TAP IT WHEN THE NUMBERS APPEAR", dur: 100, penalty: 3000, stat: p => `${p.found} round${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
       const L = c.lvl, n = CUP_ROWS * CUP_COLS;
       el.innerHTML = `<div class="panel"><div class="msg" id="cm"></div><div class="cupsb" id="cb" style="width:min(100%,66vh)">${Array.from({ length: n }, (_, i) => `<button class="cup" data-c="${i}" style="width:${CUP_S * 100}%"><i class="ball"></i><span class="cp"></span><b class="cn"></b></button>`).join("")}</div></div>`;
@@ -881,7 +881,7 @@ const GAMES = {
       }
       function startRound() {
         if (!live()) return;
-        round++; plan = cupPlan(c.seed, round, L); phase = "show"; clearInterval(tick); anim++; W = board.clientWidth || W;
+        round++; plan = cupPlan(c.seed, round, L); phase = "show"; setText("#nx", round); setText("#nxl", "Round"); clearInterval(tick); anim++; W = board.clientWidth || W;
         cups.forEach(cu => { cu.className = "cup"; cu.querySelector(".cn").textContent = ""; });
         cur = gridPos(); cur.forEach((q, i) => put(i, q, 0));
         msg.textContent = `Round ${round}: watch the gold ball`;
@@ -905,6 +905,7 @@ const GAMES = {
         if (i === plan.ball) { cu.classList.add("lift", "show", "right"); c.hit(cu); msg.textContent = "Yes, that is the one!"; later(startRound, 1200); }
         else { cu.classList.add("wrong"); c.miss(cu); const b = cups[plan.ball]; b.classList.add("lift", "show", "right"); msg.textContent = `Missed. The ball was under cup ${plan.endSlot + 1}`; later(startRound, 2000); }
       });
+      c.setNext(round + 1); setText("#nxl", "Round");
       startRound();
     } },
 
@@ -1378,7 +1379,7 @@ function makeCtx(G, dur) {
   const bump = (sel, v) => { const e = $(sel); if (!e) return; e.textContent = v; e.classList.remove("bump"); void e.offsetWidth; e.classList.add("bump"); };
   const streakUI = () => {
     const s = $("#st"); if (!s) return;
-    if (g.streak >= 3) { s.textContent = `🔥 ${g.streak} in a row`; s.classList.add("on"); s.classList.remove("pop"); void s.offsetWidth; s.classList.add("pop"); } else s.classList.remove("on");
+    if (g.streak >= 3 && !G.noStreak) { s.textContent = `🔥 ${g.streak} in a row`; s.classList.add("on"); s.classList.remove("pop"); void s.offsetWidth; s.classList.add("pop"); } else s.classList.remove("on");
     if (!usesNext) setText("#nx", g.streak);
   };
   const c = {
