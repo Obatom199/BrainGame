@@ -673,7 +673,7 @@ const routePuzzle = (r, COLS, ROWS, holes) => {
 
 /* ====================== Cup Shuffle: seeded plan ====================== */
 const CUP_ROWS = 4, CUP_COLS = 5, CUP_A = CUP_ROWS / CUP_COLS, CUP_S = 0.155;
-const CUP_CFG = L => ({ STEP: [760, 580, 400][L], PAUSE: [220, 150, 60][L], BASE: [8, 10, 12][L], PAIRS: [3, 5, 6][L], LINES: [1, 2, 2][L], MIX: [["swap", "swap", "swap", "shift", "circle", "spiral"], ["swap", "swap", "shift", "circle", "spiral", "scatter"], ["swap", "shift", "circle", "spiral", "scatter", "scatter", "cluster", "swap"]][L] });
+const CUP_CFG = L => ({ STEP: [680, 540, 400][L], PAUSE: [160, 90, 20][L], BASE: [8, 10, 12][L], PAIRS: [2, 3, 4][L], MIX: [["swap", "swap", "swap", "swap", "circle"], ["swap", "swap", "swap", "tri", "circle", "spiral", "grid"], ["swap", "swap", "tri", "tri", "circle", "spiral", "scatter", "cluster", "grid"]][L] });
 /* Positions are in board-width units: x from 0 to 1, y from 0 to CUP_A (the board is 5 wide, 4 tall). */
 const cupPoints = (kind, n, r) => {
   const s = CUP_S, A = CUP_A, pts = [], cx = .5, cy = A / 2;
@@ -695,37 +695,36 @@ const cupPoints = (kind, n, r) => {
   return pts;
 };
 /* One round: which cup hides the ball and every move of the shuffle. Same seed and round number give the same shuffle on every phone.
-   arc[cup] bends a cup's path sideways so partners swap around each other instead of through each other. */
+   Like a hand sliding cups flat across a table: only a few cups move at a time, each slides in a straight line to a nearby spot,
+   and swap partners step round each other (arc) so they do not pass through. Nothing is lifted over anything. */
 const cupPlan = (seed, round, L) => {
-  const C = CUP_CFG(L), n = CUP_ROWS * CUP_COLS, r = rng((seed * 131 + round * 7919 + L * 17) | 0);
+  const C = CUP_CFG(L), n = CUP_ROWS * CUP_COLS, r = rng((seed * 131 + round * 7919 + L * 17) | 0), idx = () => Array.from({ length: n }, (_, i) => i);
   const gp = i => ({ x: ((i % CUP_COLS) + .5) / CUP_COLS, y: (Math.floor(i / CUP_COLS) + .5) / CUP_ROWS * CUP_A });
+  const grid = idx().map(gp), dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const ball = Math.floor(r() * n), budget = (C.BASE + Math.min(3, (round - 1) * .6)) * 1000;
-  let slotOf = Array.from({ length: n }, (_, i) => i), isGrid = true, t = 0; const steps = [];
-  const fromSlots = () => slotOf.map(gp), zero = () => new Array(n).fill(0);
-  const regroup = avoid => { let sl, k = 0; do { sl = shuf(Array.from({ length: n }, (_, i) => i), r); k++; } while (avoid && sl[ball] === ball && k < 40); slotOf = sl; isGrid = true; };
-  const inv = () => { const at = []; slotOf.forEach((sl, cup) => { at[sl] = cup; }); return at; };
+  let cur = grid.map(q => ({ ...q })), slotOf = idx(), onGrid = true, t = 0; const steps = [];
+  const zero = () => new Array(n).fill(0);
+  /* send every cup to the nearest free point of a layout, so cups only travel a short way */
+  const assign = pts => { const perm = shuf(idx(), r); for (let it = 0; it < 10; it++) for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (dist(cur[i], pts[perm[j]]) + dist(cur[j], pts[perm[i]]) < dist(cur[i], pts[perm[i]]) + dist(cur[j], pts[perm[j]]) - 1e-6) { const x = perm[i]; perm[i] = perm[j]; perm[j] = x; } return perm.map(k => pts[k]); };
+  const push = (pos, arc, ms, pause) => { steps.push({ pos, arc, ms, pause }); cur = pos.map(q => ({ ...q })); t += ms + pause; };
+  const neighbours = (cups) => { const free = new Set(cups), out = []; for (const a of shuf(cups, r)) { if (!free.has(a)) continue; const near = [...free].filter(b => b !== a).sort((x, y) => dist(cur[a], cur[x]) - dist(cur[a], cur[y])).slice(0, 3); if (!near.length || dist(cur[a], cur[near[0]]) > .34) { free.delete(a); continue; } const b = near[Math.floor(r() * near.length)]; free.delete(a); free.delete(b); out.push([a, b]); } return out; };
+  const swapStep = (k, ms, pause) => { const pairs = neighbours(idx()).slice(0, k), pos = cur.map(q => ({ ...q })), arc = zero(); pairs.forEach(([a, b]) => { pos[a] = { ...cur[b] }; pos[b] = { ...cur[a] }; const sg = r() < .5 ? 1 : -1; arc[a] = sg * .075; arc[b] = sg * .075; }); push(pos, arc, ms, pause); };
+  const triStep = (ms, pause) => { const ps = neighbours(idx()), pos = cur.map(q => ({ ...q })), arc = zero(); if (ps.length < 2) return swapStep(2, ms, pause); const [a, b] = ps[0], c = ps[1][0]; pos[a] = { ...cur[b] }; pos[b] = { ...cur[c] }; pos[c] = { ...cur[a] }; arc[a] = arc[b] = arc[c] = .06; push(pos, arc, ms * 1.3, pause); };
+  const layoutStep = (pts, ms, pause) => { const pos = assign(pts); push(pos, pos.map(() => (r() - .5) * .05), ms, pause); };
   while (t < budget - C.STEP * 2) {
     const type = C.MIX[Math.floor(r() * C.MIX.length)];
-    if ((type === "swap" || type === "shift") && !isGrid) { regroup(false); steps.push({ pos: fromSlots(), arc: zero(), ms: C.STEP * 1.5, pause: C.PAUSE }); t += C.STEP * 1.5 + C.PAUSE; }
-    if (type === "swap") {
-      const at = inv(), sl = shuf(Array.from({ length: n }, (_, i) => i), r), arc = zero();
-      for (let k = 0; k < C.PAIRS; k++) { const a = sl[2 * k], b = sl[2 * k + 1], ca = at[a], cb = at[b]; slotOf[ca] = b; slotOf[cb] = a; const sg = r() < .5 ? 1 : -1; arc[ca] = sg * .09; arc[cb] = sg * .09; }
-      steps.push({ pos: fromSlots(), arc, ms: C.STEP * 1.15, pause: C.PAUSE }); t += C.STEP * 1.15 + C.PAUSE;
-    } else if (type === "shift") {
-      const at = inv(), used = new Set(), arc = zero();
-      for (let k = 0; k < C.LINES; k++) {
-        const row = r() < .5, len = row ? CUP_COLS : CUP_ROWS, idx = Math.floor(r() * (row ? CUP_ROWS : CUP_COLS)), key = (row ? "r" : "c") + idx; if (used.has(key)) continue; used.add(key); const d = r() < .5 ? 1 : -1;
-        const line = Array.from({ length: len }, (_, j) => (row ? idx * CUP_COLS + j : j * CUP_COLS + idx)), cs = line.map(x => at[x]);
-        cs.forEach((cup, j) => { slotOf[cup] = line[(j + d + len) % len]; if ((j + d + len) % len !== j + d) arc[cup] = .12; });
-        line.forEach((x, j) => { at[x] = cs[(j - d + len) % len]; });
-      }
-      steps.push({ pos: fromSlots(), arc, ms: C.STEP * 1.2, pause: C.PAUSE }); t += C.STEP * 1.2 + C.PAUSE;
-    } else {
-      const pts = cupPoints(type, n, r), perm = shuf(Array.from({ length: n }, (_, i) => i), r); isGrid = false;
-      steps.push({ pos: Array.from({ length: n }, (_, cup) => pts[perm[cup]]), arc: Array.from({ length: n }, () => (r() - .5) * .12), ms: C.STEP * 1.7, pause: C.PAUSE * 1.5 }); t += C.STEP * 1.7 + C.PAUSE * 1.5;
-    }
+    if (type === "swap") swapStep(C.PAIRS, C.STEP, C.PAUSE);
+    else if (type === "tri") triStep(C.STEP, C.PAUSE);
+    else if (type === "grid") layoutStep(grid, C.STEP * 2.2, C.PAUSE * 2);
+    else layoutStep(cupPoints(type, n, r), C.STEP * 2.2, C.PAUSE * 2);
   }
-  regroup(true); steps.push({ pos: fromSlots(), arc: Array.from({ length: n }, () => (r() - .5) * .1), ms: C.STEP * 1.9, pause: 300 });
+  layoutStep(grid, C.STEP * 2.2, 200);
+  const slotNow = () => cur.map(q => grid.findIndex(g => dist(g, q) < 1e-6));
+  slotOf = slotNow();
+  if (slotOf[ball] === ball) { /* make sure the ball ends somewhere new */
+    const pos = cur.map(q => ({ ...q })), arc = zero(), other = idx().filter(i => i !== ball).sort((x, y) => dist(cur[ball], cur[x]) - dist(cur[ball], cur[y]))[Math.floor(r() * 3)];
+    pos[ball] = { ...cur[other] }; pos[other] = { ...cur[ball] }; arc[ball] = arc[other] = .075; push(pos, arc, C.STEP * 1.2, 250); slotOf = slotNow();
+  }
   return { n, ball, steps, slotOf, endSlot: slotOf[ball] };
 };
 
@@ -867,9 +866,9 @@ const GAMES = {
       let round = c.s.score + c.s.mistakes, phase = "wait", plan = null, timers = [], tick = null, cur = [], anim = 0;
       const live = () => el.isConnected && c.active();
       const later = (fn, ms) => timers.push(setTimeout(() => { if (el.isConnected) fn(); }, ms));
-      const put = (i, q, lift) => { const cu = cups[i]; cu.style.left = (q.x * 100).toFixed(2) + "%"; cu.style.top = (q.y / CUP_A * 100).toFixed(2) + "%"; cu.style.zIndex = lift + Math.round(q.y / CUP_A * 50); };
+      const put = (i, q, lift) => { const cu = cups[i]; cu.style.left = (q.x * 100).toFixed(2) + "%"; cu.style.top = (q.y / CUP_A * 100).toFixed(2) + "%"; cu.style.zIndex = lift + Math.round(q.y / CUP_A * 1000); };
       const gridPos = () => Array.from({ length: n }, (_, i) => ({ x: ((i % CUP_COLS) + .5) / CUP_COLS, y: (Math.floor(i / CUP_COLS) + .5) / CUP_ROWS * CUP_A }));
-      /* every cup that moves rides on top and curves around its partner, so the one you follow is never hidden */
+      /* cups slide flat across the table: straight lines, nearer the bottom of the screen is in front, nothing rides on top */
       function move(st) {
         const from = cur.map(q => ({ x: q.x, y: q.y })), t0 = performance.now(), id = ++anim;
         const moving = from.map((q, i) => Math.hypot(st.pos[i].x - q.x, st.pos[i].y - q.y) > .002);
@@ -879,7 +878,7 @@ const GAMES = {
           for (let i = 0; i < n; i++) {
             if (!moving[i]) continue;
             const a = from[i], b = st.pos[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, off = st.arc[i] * bend;
-            const q = { x: a.x + dx * e - dy / d * off, y: a.y + dy * e + dx / d * off }; cur[i] = q; put(i, q, 200);
+            const q = { x: a.x + dx * e - dy / d * off, y: a.y + dy * e + dx / d * off }; cur[i] = q; put(i, q, 0);
           }
           if (k < 1) requestAnimationFrame(frame); else { for (let i = 0; i < n; i++) { cur[i] = { x: st.pos[i].x, y: st.pos[i].y }; put(i, cur[i], 0); } }
         };
