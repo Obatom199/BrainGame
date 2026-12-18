@@ -126,15 +126,15 @@
   .missed{margin:10px 0 4px}.mchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
   .mchips span{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:4px 10px;font-weight:900;letter-spacing:.08em}
   .mchips span small{opacity:.55;font-weight:700;margin-right:6px;text-decoration:line-through}
-  .cupsb{position:relative;margin:6px auto 2px;aspect-ratio:1;touch-action:manipulation;--t:600ms}
-  .cup{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1/1.1;background:none;border:0;padding:0;margin:0;cursor:pointer;transition:left var(--t) cubic-bezier(.45,.05,.25,1),top var(--t) cubic-bezier(.45,.05,.25,1);-webkit-tap-highlight-color:transparent}
-  .cup.lift{z-index:6}
-  .cup .cp{position:absolute;inset:0;z-index:2;clip-path:polygon(12% 10%,88% 10%,100% 92%,94% 100%,6% 100%,0 92%);background:linear-gradient(90deg,#0a3f57,#2f8fb2 42%,#0b5675 100%);transition:transform .35s ease,filter .3s}
+  .cupsb{position:relative;margin:6px auto 2px;aspect-ratio:5/4;touch-action:manipulation}
+  .cup{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1/1.1;background:none;border:0;padding:0;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .cup.lift{z-index:400!important}
+  .cup .cp{position:absolute;inset:0;z-index:2;clip-path:polygon(12% 10%,88% 10%,100% 92%,94% 100%,6% 100%,0 92%);background:linear-gradient(90deg,#0a2a9c,#3d7bff 42%,#0b34b8 100%);transition:transform .35s ease,filter .3s}
   .cup .cp::before{content:"";position:absolute;left:14%;right:14%;top:0;height:30%;border-radius:50%;background:radial-gradient(#fff,#e9f3f7 70%,#bcd6e0);box-shadow:0 1px 3px rgba(0,0,0,.4)}
   .cup.lift .cp{transform:translateY(-68%) rotate(-6deg)}
   .cup .ball{position:absolute;left:50%;bottom:4%;width:36%;aspect-ratio:1;border-radius:50%;transform:translateX(-50%);z-index:1;background:radial-gradient(circle at 35% 30%,#fff6b8,#ffc400 55%,#a86e00);box-shadow:0 0 14px rgba(255,200,0,.9);opacity:0;transition:opacity .25s}
   .cup.show .ball{opacity:1}
-  .cup .cn{position:absolute;left:0;right:0;bottom:12%;z-index:3;text-align:center;font-weight:800;font-size:clamp(11px,3.6vw,18px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);opacity:0;transition:opacity .3s;pointer-events:none}
+  .cup .cn{position:absolute;left:0;right:0;bottom:12%;z-index:3;text-align:center;font-weight:800;font-size:clamp(13px,4.6vw,22px);color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.7);opacity:0;transition:opacity .3s;pointer-events:none}
   .cup.num .cn{opacity:1}
   .cup.num:active .cp{filter:brightness(1.3)}
   .cup.wrong .cp{background:linear-gradient(90deg,#7a1118,#e5262b 50%,#7a1118)}
@@ -672,56 +672,61 @@ const routePuzzle = (r, COLS, ROWS, holes) => {
 };
 
 /* ====================== Cup Shuffle: seeded plan ====================== */
-const CUP_CFG = L => ({ N: 5, STEP: [760, 580, 400][L], PAUSE: [220, 150, 60][L], BASE: [8, 10, 12][L], PAIRS: [4, 6, 8][L], LINES: [1, 2, 2][L], MIX: [["swap", "swap", "swap", "shift", "circle", "spiral"], ["swap", "swap", "shift", "circle", "spiral", "scatter"], ["swap", "shift", "circle", "spiral", "scatter", "scatter", "cluster", "swap"]][L] });
-const cupPoints = (kind, n, N, r) => {
-  const s = 0.66 / N, pts = [];
+const CUP_ROWS = 4, CUP_COLS = 5, CUP_A = CUP_ROWS / CUP_COLS, CUP_S = 0.155;
+const CUP_CFG = L => ({ STEP: [760, 580, 400][L], PAUSE: [220, 150, 60][L], BASE: [8, 10, 12][L], PAIRS: [3, 5, 6][L], LINES: [1, 2, 2][L], MIX: [["swap", "swap", "swap", "shift", "circle", "spiral"], ["swap", "swap", "shift", "circle", "spiral", "scatter"], ["swap", "shift", "circle", "spiral", "scatter", "scatter", "cluster", "swap"]][L] });
+/* Positions are in board-width units: x from 0 to 1, y from 0 to CUP_A (the board is 5 wide, 4 tall). */
+const cupPoints = (kind, n, r) => {
+  const s = CUP_S, A = CUP_A, pts = [], cx = .5, cy = A / 2;
+  const clampP = q => ({ x: Math.min(1 - s / 2, Math.max(s / 2, q.x)), y: Math.min(A - s * .55, Math.max(s * .55, q.y)) });
   if (kind === "circle") {
-    const rings = [[.42, Math.round(n * .5)], [.27, Math.round(n * .33)]]; rings.push([.1, n - rings[0][1] - rings[1][1]]);
+    const m0 = Math.round(n * .5), m1 = Math.round(n * .3), rings = [[.43 * A, m0], [.27 * A, m1], [.12 * A, n - m0 - m1]];
     const off = r() * 6.28;
-    rings.forEach(([rad, m], k) => { for (let i = 0; i < m; i++) { const a = off * (k + 1) + (i / m) * 6.2832; pts.push({ x: .5 + rad * Math.cos(a), y: .5 + rad * Math.sin(a) }); } });
+    rings.forEach(([rad, m], k) => { for (let i = 0; i < m; i++) { const a = off * (k + 1) + (i / m) * 6.2832; pts.push({ x: cx + rad * 1.18 * Math.cos(a), y: cy + rad * Math.sin(a) }); } });
   } else if (kind === "spiral") {
-    const off = r() * 6.28, turns = 2.4, dir = r() < .5 ? 1 : -1;
-    for (let i = 0; i < n; i++) { const t = i / (n - 1), a = off + dir * t * turns * 6.2832, rad = .06 + .38 * t; pts.push({ x: .5 + rad * Math.cos(a), y: .5 + rad * Math.sin(a) }); }
+    const off = r() * 6.28, turns = 2.2, dir = r() < .5 ? 1 : -1;
+    for (let i = 0; i < n; i++) { const t = i / (n - 1), a = off + dir * t * turns * 6.2832, rad = (.13 + .34 * t) * A; pts.push({ x: cx + rad * 1.18 * Math.cos(a), y: cy + rad * Math.sin(a) }); }
   } else if (kind === "cluster") {
-    const k = 5, cs = Array.from({ length: k }, () => ({ x: .2 + r() * .6, y: .2 + r() * .6 }));
-    for (let i = 0; i < n; i++) { const c0 = cs[i % k]; let tries = 0, q; do { const a = r() * 6.2832, d = (.5 + r()) * s * .75; q = { x: Math.min(1 - s / 2, Math.max(s / 2, c0.x + d * Math.cos(a))), y: Math.min(1 - s / 2, Math.max(s / 2, c0.y + d * Math.sin(a))) }; tries++; } while (tries < 80 && pts.some(o => Math.hypot(o.x - q.x, o.y - q.y) < s * .6)); pts.push(q); }
+    const k = 5, cs = Array.from({ length: k }, () => ({ x: .22 + r() * .56, y: A * (.25 + r() * .5) }));
+    for (let i = 0; i < n; i++) { const c0 = cs[i % k]; let tries = 0, q; do { const a = r() * 6.2832, d = (1 + r() * 1.1) * s; q = clampP({ x: c0.x + d * Math.cos(a), y: c0.y + d * Math.sin(a) }); tries++; } while (tries < 120 && pts.some(o => Math.hypot(o.x - q.x, o.y - q.y) < s * .92)); pts.push(q); }
   } else {
     let md = s * .98;
-    for (let i = 0; i < n; i++) { let tries = 0, q; do { q = { x: s / 2 + r() * (1 - s), y: s / 2 + r() * (1 - s) }; tries++; if (tries % 60 === 0) md *= .9; } while (tries < 400 && pts.some(o => Math.hypot(o.x - q.x, o.y - q.y) < md)); pts.push(q); }
+    for (let i = 0; i < n; i++) { let tries = 0, q; do { q = { x: s / 2 + r() * (1 - s), y: s * .55 + r() * (A - s * 1.1) }; tries++; if (tries % 60 === 0) md *= .92; } while (tries < 400 && pts.some(o => Math.hypot(o.x - q.x, o.y - q.y) < md)); pts.push(q); }
   }
   return pts;
 };
-/* One round: which cup hides the ball and every move of the shuffle. Same seed and round number give the same shuffle on every phone. */
+/* One round: which cup hides the ball and every move of the shuffle. Same seed and round number give the same shuffle on every phone.
+   arc[cup] bends a cup's path sideways so partners swap around each other instead of through each other. */
 const cupPlan = (seed, round, L) => {
-  const C = CUP_CFG(L), N = C.N, n = N * N, r = rng((seed * 131 + round * 7919 + L * 17) | 0);
-  const gp = i => ({ x: ((i % N) + .5) / N, y: (Math.floor(i / N) + .5) / N });
+  const C = CUP_CFG(L), n = CUP_ROWS * CUP_COLS, r = rng((seed * 131 + round * 7919 + L * 17) | 0);
+  const gp = i => ({ x: ((i % CUP_COLS) + .5) / CUP_COLS, y: (Math.floor(i / CUP_COLS) + .5) / CUP_ROWS * CUP_A });
   const ball = Math.floor(r() * n), budget = (C.BASE + Math.min(3, (round - 1) * .6)) * 1000;
   let slotOf = Array.from({ length: n }, (_, i) => i), isGrid = true, t = 0; const steps = [];
-  const fromSlots = () => slotOf.map(gp);
-  const regroup = (avoid) => { let sl, k = 0; do { sl = shuf(Array.from({ length: n }, (_, i) => i), r); k++; } while (avoid && sl[ball] === ball && k < 40); slotOf = sl; isGrid = true; };
+  const fromSlots = () => slotOf.map(gp), zero = () => new Array(n).fill(0);
+  const regroup = avoid => { let sl, k = 0; do { sl = shuf(Array.from({ length: n }, (_, i) => i), r); k++; } while (avoid && sl[ball] === ball && k < 40); slotOf = sl; isGrid = true; };
+  const inv = () => { const at = []; slotOf.forEach((sl, cup) => { at[sl] = cup; }); return at; };
   while (t < budget - C.STEP * 2) {
-    let type = C.MIX[Math.floor(r() * C.MIX.length)];
-    if ((type === "swap" || type === "shift") && !isGrid) { regroup(false); steps.push({ pos: fromSlots(), ms: C.STEP * 1.4, pause: C.PAUSE }); t += C.STEP * 1.4 + C.PAUSE; }
+    const type = C.MIX[Math.floor(r() * C.MIX.length)];
+    if ((type === "swap" || type === "shift") && !isGrid) { regroup(false); steps.push({ pos: fromSlots(), arc: zero(), ms: C.STEP * 1.5, pause: C.PAUSE }); t += C.STEP * 1.5 + C.PAUSE; }
     if (type === "swap") {
-      const at = []; slotOf.forEach((sl, cup) => { at[sl] = cup; }); const sl = shuf(Array.from({ length: n }, (_, i) => i), r);
-      for (let k = 0; k < C.PAIRS; k++) { const a = sl[2 * k], b = sl[2 * k + 1], ca = at[a], cb = at[b]; slotOf[ca] = b; slotOf[cb] = a; }
-      steps.push({ pos: fromSlots(), ms: C.STEP, pause: C.PAUSE }); t += C.STEP + C.PAUSE;
+      const at = inv(), sl = shuf(Array.from({ length: n }, (_, i) => i), r), arc = zero();
+      for (let k = 0; k < C.PAIRS; k++) { const a = sl[2 * k], b = sl[2 * k + 1], ca = at[a], cb = at[b]; slotOf[ca] = b; slotOf[cb] = a; const sg = r() < .5 ? 1 : -1; arc[ca] = sg * .09; arc[cb] = sg * .09; }
+      steps.push({ pos: fromSlots(), arc, ms: C.STEP * 1.15, pause: C.PAUSE }); t += C.STEP * 1.15 + C.PAUSE;
     } else if (type === "shift") {
-      const at = []; slotOf.forEach((sl, cup) => { at[sl] = cup; }); const used = new Set();
+      const at = inv(), used = new Set(), arc = zero();
       for (let k = 0; k < C.LINES; k++) {
-        const row = r() < .5, idx = Math.floor(r() * N), key = (row ? "r" : "c") + idx; if (used.has(key)) continue; used.add(key); const d = r() < .5 ? 1 : -1;
-        const line = Array.from({ length: N }, (_, j) => (row ? idx * N + j : j * N + idx)), cs = line.map(x => at[x]);
-        cs.forEach((cup, j) => { slotOf[cup] = line[(j + d + N) % N]; });
-        line.forEach((x, j) => { at[x] = cs[(j - d + N) % N]; });
+        const row = r() < .5, len = row ? CUP_COLS : CUP_ROWS, idx = Math.floor(r() * (row ? CUP_ROWS : CUP_COLS)), key = (row ? "r" : "c") + idx; if (used.has(key)) continue; used.add(key); const d = r() < .5 ? 1 : -1;
+        const line = Array.from({ length: len }, (_, j) => (row ? idx * CUP_COLS + j : j * CUP_COLS + idx)), cs = line.map(x => at[x]);
+        cs.forEach((cup, j) => { slotOf[cup] = line[(j + d + len) % len]; if ((j + d + len) % len !== j + d) arc[cup] = .12; });
+        line.forEach((x, j) => { at[x] = cs[(j - d + len) % len]; });
       }
-      steps.push({ pos: fromSlots(), ms: C.STEP * 1.1, pause: C.PAUSE }); t += C.STEP * 1.1 + C.PAUSE;
+      steps.push({ pos: fromSlots(), arc, ms: C.STEP * 1.2, pause: C.PAUSE }); t += C.STEP * 1.2 + C.PAUSE;
     } else {
-      const pts = cupPoints(type, n, N, r), perm = shuf(Array.from({ length: n }, (_, i) => i), r); isGrid = false;
-      steps.push({ pos: Array.from({ length: n }, (_, cup) => pts[perm[cup]]), ms: C.STEP * 1.7, pause: C.PAUSE * 1.5 }); t += C.STEP * 1.7 + C.PAUSE * 1.5;
+      const pts = cupPoints(type, n, r), perm = shuf(Array.from({ length: n }, (_, i) => i), r); isGrid = false;
+      steps.push({ pos: Array.from({ length: n }, (_, cup) => pts[perm[cup]]), arc: Array.from({ length: n }, () => (r() - .5) * .12), ms: C.STEP * 1.7, pause: C.PAUSE * 1.5 }); t += C.STEP * 1.7 + C.PAUSE * 1.5;
     }
   }
-  regroup(true); steps.push({ pos: fromSlots(), ms: C.STEP * 1.8, pause: 300 });
-  return { N, n, ball, steps, slotOf, endSlot: slotOf[ball] };
+  regroup(true); steps.push({ pos: fromSlots(), arc: Array.from({ length: n }, () => (r() - .5) * .1), ms: C.STEP * 1.9, pause: 300 });
+  return { n, ball, steps, slotOf, endSlot: slotOf[ball] };
 };
 
 const GAMES = {
@@ -856,19 +861,35 @@ const GAMES = {
 
   cups: { icon: "🥤", c: ["#ffb400", "#0ea5e9"], name: "Gold Cup", blurb: "Keep your eyes on the gold ball through the shuffle, then name its cup", hint: "WATCH THE GOLD BALL. FOLLOW ITS CUP THROUGH THE SHUFFLE. TAP IT WHEN THE NUMBERS APPEAR", dur: 100, penalty: 3000, stat: p => `${p.found} round${p.found === 1 ? "" : "s"}`,
     mount(el, c) {
-      const L = c.lvl, C = CUP_CFG(L), N = C.N, n = N * N, size = 66 / N;
-      el.innerHTML = `<div class="panel"><div class="msg" id="cm"></div><div class="cupsb" id="cb" style="width:min(100%,56vh)">${Array.from({ length: n }, (_, i) => `<button class="cup" data-c="${i}" style="width:${size}%"><i class="ball"></i><span class="cp"></span><b class="cn"></b></button>`).join("")}</div></div>`;
+      const L = c.lvl, n = CUP_ROWS * CUP_COLS;
+      el.innerHTML = `<div class="panel"><div class="msg" id="cm"></div><div class="cupsb" id="cb" style="width:min(100%,66vh)">${Array.from({ length: n }, (_, i) => `<button class="cup" data-c="${i}" style="width:${CUP_S * 100}%"><i class="ball"></i><span class="cp"></span><b class="cn"></b></button>`).join("")}</div></div>`;
       const msg = el.querySelector("#cm"), board = el.querySelector("#cb"), cups = [...board.querySelectorAll(".cup")];
-      let round = c.s.score + c.s.mistakes, phase = "wait", plan = null, timers = [], tick = null;
+      let round = c.s.score + c.s.mistakes, phase = "wait", plan = null, timers = [], tick = null, cur = [], anim = 0;
       const live = () => el.isConnected && c.active();
       const later = (fn, ms) => timers.push(setTimeout(() => { if (el.isConnected) fn(); }, ms));
-      const place = (pos, ms) => { board.style.setProperty("--t", ms + "ms"); cups.forEach((cu, i) => { cu.style.left = (pos[i].x * 100).toFixed(2) + "%"; cu.style.top = (pos[i].y * 100).toFixed(2) + "%"; }); };
-      const gridPos = () => Array.from({ length: n }, (_, i) => ({ x: ((i % N) + .5) / N, y: (Math.floor(i / N) + .5) / N }));
+      const put = (i, q, lift) => { const cu = cups[i]; cu.style.left = (q.x * 100).toFixed(2) + "%"; cu.style.top = (q.y / CUP_A * 100).toFixed(2) + "%"; cu.style.zIndex = lift + Math.round(q.y / CUP_A * 50); };
+      const gridPos = () => Array.from({ length: n }, (_, i) => ({ x: ((i % CUP_COLS) + .5) / CUP_COLS, y: (Math.floor(i / CUP_COLS) + .5) / CUP_ROWS * CUP_A }));
+      /* every cup that moves rides on top and curves around its partner, so the one you follow is never hidden */
+      function move(st) {
+        const from = cur.map(q => ({ x: q.x, y: q.y })), t0 = performance.now(), id = ++anim;
+        const moving = from.map((q, i) => Math.hypot(st.pos[i].x - q.x, st.pos[i].y - q.y) > .002);
+        const frame = () => {
+          if (id !== anim || !el.isConnected) return;
+          const k = Math.min(1, (performance.now() - t0) / st.ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, bend = Math.sin(Math.PI * k);
+          for (let i = 0; i < n; i++) {
+            if (!moving[i]) continue;
+            const a = from[i], b = st.pos[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, off = st.arc[i] * bend;
+            const q = { x: a.x + dx * e - dy / d * off, y: a.y + dy * e + dx / d * off }; cur[i] = q; put(i, q, 200);
+          }
+          if (k < 1) requestAnimationFrame(frame); else { for (let i = 0; i < n; i++) { cur[i] = { x: st.pos[i].x, y: st.pos[i].y }; put(i, cur[i], 0); } }
+        };
+        requestAnimationFrame(frame);
+      }
       function startRound() {
         if (!live()) return;
-        round++; plan = cupPlan(c.seed, round, L); phase = "show"; clearInterval(tick);
+        round++; plan = cupPlan(c.seed, round, L); phase = "show"; clearInterval(tick); anim++;
         cups.forEach(cu => { cu.className = "cup"; cu.querySelector(".cn").textContent = ""; });
-        place(gridPos(), 0); void board.offsetWidth;
+        cur = gridPos(); cur.forEach((q, i) => put(i, q, 0));
         msg.textContent = `Round ${round}: watch the gold ball`;
         const b = cups[plan.ball]; let t = 600;
         later(() => { b.classList.add("lift", "show"); Snd.soft(); }, t); t += 1500;
@@ -877,11 +898,11 @@ const GAMES = {
         const t0 = t + 350, total = plan.steps.reduce((a, s) => a + s.ms + s.pause, 0);
         later(() => { phase = "shuffle"; const end = now() + total; tick = setInterval(() => { if (!el.isConnected) return clearInterval(tick); msg.textContent = `Keep your eyes on gold. ${Math.max(0, Math.ceil((end - now()) / 1000))}s`; }, 250); msg.textContent = "Keep your eyes on gold"; }, t0);
         let tt = t0 + 100;
-        plan.steps.forEach(st => { later(() => { place(st.pos, st.ms); }, tt); tt += st.ms + st.pause; });
+        plan.steps.forEach(st => { later(() => { move(st); }, tt); tt += st.ms + st.pause; });
         later(() => {
           clearInterval(tick); if (!live()) return;
-          const at = []; plan.slotOf.forEach((sl, cup) => { at[sl] = cup; }); cups.forEach((cu, i) => { cu.querySelector(".cn").textContent = plan.slotOf[i] + 1; cu.classList.add("num"); });
-          phase = "input"; msg.textContent = "Spot it! Tap the cup with the gold ball"; Snd.go && Snd.soft();
+          cups.forEach((cu, i) => { cu.querySelector(".cn").textContent = plan.slotOf[i] + 1; cu.classList.add("num"); });
+          phase = "input"; msg.textContent = "Spot it! Tap the cup with the gold ball"; Snd.soft();
         }, tt + 100);
       }
       board.addEventListener("pointerdown", e => {
