@@ -673,7 +673,8 @@ const routePuzzle = (r, COLS, ROWS, holes) => {
 
 /* ====================== Cup Shuffle: seeded plan ====================== */
 /* Gold Cup geometry. Positions are in board-width units: x from 0 to 1, y from 0 to A. Few cups with plenty of room, like a real cup game. */
-const CUP_GEO = L => ({ N: [5, 4, 5][L], R: [1, 2, 2][L], A: .55, s: .135, m: [4, 6, 8][L] });
+const CUP_GEO = L => ({ N: [5, 4, 5][L], R: [1, 2, 2][L], A: .55, s: [.135, .118, .104][L], sc: [1, 1, 2][L] });
+const CUP_DM = .3;
 const CUP_CFG = L => ({ STEP: [600, 500, 420][L], BASE: [9, 10, 11][L], PAIRS: [1, 2, 3][L], TURBO: [.5, .45, .38][L], SWAPS: [[2, 3], [2, 4], [3, 4]][L] });
 const cupHome = (L, i) => { const G = CUP_GEO(L); return { x: ((i % G.N) + .5) / G.N, y: G.R === 1 ? G.A * .5 : G.A * (Math.floor(i / G.N) ? .72 : .28) }; };
 /* One round: which cup hides the ball and every move of the shuffle. Same seed and round number give the same shuffle on every phone.
@@ -685,24 +686,45 @@ const cupPlan = (seed, round, L) => {
   const ball = Math.floor(r() * n), budget = (C.BASE + Math.min(3, (round - 1) * .6)) * 1000;
   let cur = home.map(q => ({ ...q })), t = 0; const steps = [], zero = () => new Array(n).fill(0);
   const pace = () => { const k = (t - budget * .45) / (budget * .4); return 1 - (1 - C.TURBO) * Math.min(1, Math.max(0, k)); };
-  const push = (pos, arc, ms, pause) => { const f = pace(); ms *= f; pause *= f; steps.push({ pos, arc, ms, pause }); cur = pos.map(q => ({ ...q })); t += ms + pause; };
+  /* Closest any two cups come during a slide, measured so that a cup's whole body counts (1 or more means nobody hides anybody). */
+  const sepOf = (pos, arc, del) => {
+    let m = 9; for (let k = 1; k <= 14; k++) {
+      const kk = k / 15, P = cur.map((a, i) => { const ki = Math.min(1, Math.max(0, (kk - del[i] * CUP_DM) / (1 - CUP_DM))), e = ki < .5 ? 2 * ki * ki : 1 - Math.pow(-2 * ki + 2, 2) / 2, bend = Math.sin(Math.PI * ki), b = pos[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, off = arc[i] * bend; return { x: a.x + dx * e - dy / d * off, y: a.y + dy * e + dx / d * off }; });
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { if (dist(cur[i], pos[i]) < .002 && dist(cur[j], pos[j]) < .002) continue; m = Math.min(m, Math.hypot((P[i].x - P[j].x) / (G.s * .9), (P[i].y - P[j].y) / (G.s * 1.15))); }
+    } return m;
+  };
+  /* Choose which side each sliding cup steps round, and a small head start for some, so paths do not run through each other. */
+  const clearMoves = (pos, arc) => {
+    const mv = i => dist(cur[i], pos[i]) > .002; let del = zero(), bs = sepOf(pos, arc, del), best = { arc, del };
+    for (let k = 0; k < 160 && bs < 1.05; k++) { const a2 = arc.map((v, i) => (mv(i) ? (r() < .5 ? -1 : 1) * (.03 + r() * .13) : 0)), d2 = idx().map(i => (mv(i) ? Math.floor(r() * 4) / 3 : 0)), sc = sepOf(pos, a2, d2); if (sc > bs) { bs = sc; best = { arc: a2, del: d2 }; } }
+    return { ...best, sep: bs };
+  };
+  const push = (pos, arc, ms, pause) => { const f = pace(); ms *= f; pause *= f; const mvs = clearMoves(pos, arc); steps.push({ pos, arc: mvs.arc, del: mvs.del, sep: mvs.sep, ms, pause }); cur = pos.map(q => ({ ...q })); t += ms + pause; };
   const slotOf = () => cur.map(q => home.findIndex(h => dist(h, q) < 1e-6));
   const nearestFirst = (pts, cups) => { const free = pts.map((_, i) => i), out = {}; for (const c of shuf(cups, r)) { let best = free[0]; for (const k of free) if (dist(cur[c], pts[k]) < dist(cur[c], pts[best])) best = k; out[c] = pts[best]; free.splice(free.indexOf(best), 1); } return out; };
   const pairsIn = cups => { const free = new Set(cups), out = []; for (const a of shuf(cups, r)) { if (!free.has(a)) continue; const near = [...free].filter(b => b !== a).sort((x, y) => dist(cur[a], cur[x]) - dist(cur[a], cur[y])).slice(0, 2); if (!near.length || dist(cur[a], cur[near[0]]) > .3) { free.delete(a); continue; } const b = near[Math.floor(r() * near.length)]; free.delete(a); free.delete(b); out.push([a, b]); } return out; };
   const swapIn = (cups, k, ms, pause, side) => { const ps = pairsIn(cups).slice(0, k), pos = cur.map(q => ({ ...q })), arc = zero(); ps.forEach(([a, b]) => { pos[a] = { ...cur[b] }; pos[b] = { ...cur[a] }; const sg = r() < .5 ? 1 : -1; arc[a] = arc[b] = sg * side; }); push(pos, arc, ms, pause); };
-  const gather = () => {
-    const far = r() < .5 ? 0 : 1, cols = far ? [G.N - 1] : [0], sl = slotOf(), still = idx().filter(c => cols.includes(sl[c] % G.N)), move = idx().filter(c => !still.includes(c));
-    const cc = Math.ceil(move.length / 2), dx = G.s * 1.08, dy = G.s * .72, cxm = far ? (G.N - 1) / G.N / 2 : 1 - (G.N - 1) / G.N / 2, cy = G.A / 2, pts = [];
-    for (let k = 0; k < move.length; k++) { const row = k % 2, col = Math.floor(k / 2); pts.push({ x: cxm + (col - (cc - 1) / 2) * dx + (row ? .03 : -.03), y: cy + (row ? .5 : -.5) * dy }); }
-    const tgt = nearestFirst(pts, move), pos = cur.map(q => ({ ...q })), arc = zero(); move.forEach(c => { pos[c] = tgt[c]; arc[c] = (r() - .5) * .04; });
-    push(pos, arc, C.STEP * 1.5, 120);
-    const reps = C.SWAPS[0] + Math.floor(r() * (C.SWAPS[1] - C.SWAPS[0] + 1)); for (let k = 0; k < reps; k++) swapIn(move, C.PAIRS, C.STEP, 60, .045);
-    const free = shuf(idx().filter(i => !still.some(c => sl[c] === i)), r), pos2 = cur.map(q => ({ ...q })), arc2 = zero(), order = shuf(move, r);
-    order.forEach((c, k) => { pos2[c] = { ...home[free[k]] }; arc2[c] = (r() - .5) * .05; });
-    push(pos2, arc2, C.STEP * 1.6, 160);
+  /* Points for a loose huddle: cups sit close but each one stays visible (far enough apart that none hides another). */
+  const huddle = (m, far) => {
+    const lo = far ? G.s / 2 + .01 : G.sc / G.N + .02, hi = far ? 1 - G.sc / G.N - .02 : 1 - G.s / 2 - .01, w = hi - lo, cxm = (lo + hi) / 2, h = G.A - .19, pts = []; let ax = G.s * 1.02, ay = G.s * 1.3;
+    for (let k = 0; k < m; k++) { let tries = 0, q; do { q = { x: cxm + (r() - .5) * w, y: G.A / 2 + (r() - .5) * h }; tries++; if (tries % 70 === 0) { ax *= .95; ay *= .95; } } while (tries < 800 && pts.some(o => Math.hypot((o.x - q.x) / ax, (o.y - q.y) / ay) < 1)); pts.push(q); }
+    return pts;
   };
-  while (t < budget - C.STEP * 2) { if (r() < .28) swapIn(idx(), C.PAIRS + 1, C.STEP * 1.1, 80, .06); else gather(); }
-  if (slotOf()[ball] === ball) { const other = idx().filter(i => i !== ball).sort((x, y) => dist(cur[ball], cur[x]) - dist(cur[ball], cur[y]))[0], pos = cur.map(q => ({ ...q })), arc = zero(); pos[ball] = { ...cur[other] }; pos[other] = { ...cur[ball] }; arc[ball] = arc[other] = .06; push(pos, arc, C.STEP * C.TURBO * 1.1, 200); }
+  /* send cups to the nearest of the new points, then trade a few targets so a few cups really change places */
+  const morph = (cups, pts, trades, ms, pause) => {
+    const tgt = nearestFirst(pts, cups), pos = cur.map(q => ({ ...q })), arc = zero();
+    for (let i = 0; i < trades; i++) { const a = cups[Math.floor(r() * cups.length)], b = cups[Math.floor(r() * cups.length)]; if (a !== b) { const x = tgt[a]; tgt[a] = tgt[b]; tgt[b] = x; } }
+    cups.forEach(c => { pos[c] = tgt[c]; arc[c] = (r() - .5) * .08; }); push(pos, arc, ms, pause);
+  };
+  const gather = () => {
+    const far = r() < .5, sl = slotOf(), still = idx().filter(c => (far ? sl[c] % G.N >= G.N - G.sc : sl[c] % G.N < G.sc)), move = idx().filter(c => !still.includes(c));
+    morph(move, huddle(move.length, far), 0, C.STEP * 1.5, 120);
+    const reps = C.SWAPS[0] + Math.floor(r() * (C.SWAPS[1] - C.SWAPS[0] + 1)); for (let k = 0; k < reps; k++) morph(move, huddle(move.length, far), C.PAIRS, C.STEP * 1.15, 60);
+    const freeHome = idx().filter(i => !still.some(c => sl[c] === i)).map(i => home[i]);
+    morph(move, freeHome, 2, C.STEP * 1.6, 160);
+  };
+  while (t < budget - C.STEP * 2) { if (r() < .28) swapIn(idx(), C.PAIRS + 1, C.STEP * 1.1, 80, .085); else gather(); }
+  if (slotOf()[ball] === ball) { const other = idx().filter(i => i !== ball).sort((x, y) => dist(cur[ball], cur[x]) - dist(cur[ball], cur[y]))[0], pos = cur.map(q => ({ ...q })), arc = zero(); pos[ball] = { ...cur[other] }; pos[other] = { ...cur[ball] }; arc[ball] = arc[other] = .085; push(pos, arc, C.STEP * C.TURBO * 1.1, 200); }
   const sl = slotOf();
   return { n, ball, steps, slotOf: sl, endSlot: sl[ball], home };
 };
@@ -854,9 +876,10 @@ const GAMES = {
         const moving = from.map((q, i) => Math.hypot(st.pos[i].x - q.x, st.pos[i].y - q.y) > .002);
         const frame = () => {
           if (id !== anim || !el.isConnected) return;
-          const k = Math.min(1, (performance.now() - t0) / st.ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, bend = Math.sin(Math.PI * k);
+          const k = Math.min(1, (performance.now() - t0) / st.ms);
           for (let i = 0; i < n; i++) {
             if (!moving[i]) continue;
+            const ki = Math.min(1, Math.max(0, (k - st.del[i] * CUP_DM) / (1 - CUP_DM))), e = ki < .5 ? 2 * ki * ki : 1 - Math.pow(-2 * ki + 2, 2) / 2, bend = Math.sin(Math.PI * ki);
             const a = from[i], b = st.pos[i], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, off = st.arc[i] * bend;
             const q = { x: a.x + dx * e - dy / d * off, y: a.y + dy * e + dx / d * off }; cur[i] = q; put(i, q, 0);
           }
@@ -1066,7 +1089,7 @@ const LEVELS = {
   orbit: [null, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 among 70 numbers", hint: "FIND 1 TO 50, IN ORDER. 51 TO 70 ARE DECOYS" }, { dur: 75, barMax: 50, stat: p => `${p.found}/50`, blurb: "Find 1 to 50 on spinning rings", hint: "FIND 1 TO 50. THE RINGS ARE SPINNING" }],
   memory: [null, { dur: 50, blurb: "5 by 5 grid, longer patterns" }, { dur: 55, blurb: "Big patterns, fast flash", hint: "REMEMBER THE GOLD TILES. THEY FLASH FAST" }],
   pattern: [null, { dur: 85, blurb: "Bigger, odd-shaped boards with more dead ends", hint: "ODD-SHAPED BOARD. PLAN THE ROUTE, JOIN EVERY DOT, GREEN TO GOLD" }, { dur: 100, blurb: "Wide, gappy boards full of traps", hint: "GAPPY BOARD FULL OF DEAD ENDS. PLAN THE WHOLE ROUTE FIRST" }],
-  cups: [null, { dur: 120, blurb: "8 cups, a bigger huddle, then turbo", hint: "8 CUPS. FOLLOW THE GOLD BALL. TURBO AT THE END" }, { dur: 140, blurb: "10 cups, huddles of 8, fast turbo finish", hint: "10 CUPS. ONE BALL. TURBO AT THE END. DO NOT BLINK" }],
+  cups: [null, { dur: 120, blurb: "8 cups, bigger huddles, then turbo", hint: "8 CUPS. FOLLOW THE GOLD BALL. TURBO AT THE END" }, { dur: 140, blurb: "10 cups, fast huddles and a turbo finish", hint: "10 CUPS. ONE BALL. TURBO AT THE END. DO NOT BLINK" }],
   relay: [null, { dur: 150, blurb: "Team game: bigger boards, one each" }, { dur: 180, blurb: "Team game: gappy 5-wide boards, only 2 strikes" }],
   stroop: [null, { dur: 35, blurb: "6 colours and a trap every time" }, { dur: 45, blurb: "6 colours and the rule flips", hint: "THE RULE FLIPS EVERY 5. READ THE BANNER" }],
   math: [null, { dur: 35, blurb: "Harder sums, 35 seconds" }, { dur: 40, blurb: "Big numbers and two-step sums" }],
