@@ -22,6 +22,9 @@ relay text, -- team-relay state: seed|board|failedFlag|route (moved out of categ
 created_at timestamptz default now()
 );
 
+-- v1 -> v2 upgrade path for projects that already have st_rooms.
+alter table st_rooms add column if not exists relay text;
+
 create table if not exists st_players (
 id uuid primary key,
 room_code text not null references st_rooms(code) on delete cascade,
@@ -64,8 +67,8 @@ language sql stable set search_path = '' as $$ select (extract(epoch from clock_
 -- Host creates a room and claims it with a host key.
 create or replace function st_create_room(p_code text, p_seed int, p_host_key text)
 returns void language sql security definer set search_path = '' as $$
-  insert into st_rooms (code, seed) values (p_code, p_seed);
-  insert into st_room_keys (code, host_key) values (p_code, p_host_key);
+  insert into public.st_rooms (code, seed) values (p_code, p_seed);
+  insert into public.st_room_keys (code, host_key) values (p_code, p_host_key);
 $$;
 
 -- Host-only room updates. p_patch is a JSON object; only whitelisted columns
@@ -73,10 +76,10 @@ $$;
 create or replace function st_update_room(p_code text, p_host_key text, p_patch jsonb)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if not exists (select 1 from st_room_keys where code = p_code and host_key = p_host_key) then
+  if not exists (select 1 from public.st_room_keys where code = p_code and host_key = p_host_key) then
     raise exception 'forbidden';
   end if;
-  update st_rooms set
+  update public.st_rooms set
     status   = case when p_patch ? 'status'   then p_patch->>'status'                else status   end,
     start_at = case when p_patch ? 'start_at' then (p_patch->>'start_at')::bigint    else start_at end,
     duration = case when p_patch ? 'duration' then (p_patch->>'duration')::int       else duration end,
@@ -90,20 +93,20 @@ end $$;
 -- Host-only: reset scores (and optionally ready flags) for a room.
 create or replace function st_host_reset(p_code text, p_host_key text, p_clear_ready boolean)
 returns void language sql security definer set search_path = '' as $$
-  update st_players
+  update public.st_players
      set found = 0, mistakes = 0, finished_ms = null,
          ready = case when p_clear_ready then false else ready end
    where room_code = p_code
-     and exists (select 1 from st_room_keys where code = p_code and host_key = p_host_key);
+     and exists (select 1 from public.st_room_keys where code = p_code and host_key = p_host_key);
 $$;
 
 -- Host-only: add a strike (mistake) to one player, e.g. a stalled relay turn.
 create or replace function st_host_adjust(p_code text, p_host_key text, p_player uuid, p_delta int)
 returns void language sql security definer set search_path = '' as $$
-  update st_players
+  update public.st_players
      set mistakes = greatest(0, mistakes + p_delta)
    where id = p_player and room_code = p_code
-     and exists (select 1 from st_room_keys where code = p_code and host_key = p_host_key);
+     and exists (select 1 from public.st_room_keys where code = p_code and host_key = p_host_key);
 $$;
 
 -- Player join / score submit. First call with a new id inserts (and claims the
@@ -124,15 +127,15 @@ begin
     raise exception 'implausible finish time';
   end if;
 
-  select exists (select 1 from st_player_keys where id = p_id) into known;
+  select exists (select 1 from public.st_player_keys where id = p_id) into known;
   if not known then
-    insert into st_players (id, room_code, name, avatar, ready, found, mistakes, finished_ms)
+    insert into public.st_players (id, room_code, name, avatar, ready, found, mistakes, finished_ms)
     values (p_id, p_room, left(trim(p_name), 16), coalesce(left(p_avatar, 8), '🧠'), false, 0, 0, null);
-    insert into st_player_keys (id, secret) values (p_id, p_secret);
-  elsif not exists (select 1 from st_player_keys where id = p_id and secret = p_secret) then
+    insert into public.st_player_keys (id, secret) values (p_id, p_secret);
+  elsif not exists (select 1 from public.st_player_keys where id = p_id and secret = p_secret) then
     raise exception 'forbidden';
   else
-    update st_players set
+    update public.st_players set
       name = left(trim(p_name), 16),
       avatar = coalesce(left(p_avatar, 8), '🧠'),
       found = p_found,
@@ -146,17 +149,17 @@ end $$;
 -- or for the host (host key). The column only carries relay game state.
 create or replace function st_relay_write(p_code text, p_id uuid, p_secret text, p_host_key text, p_relay text)
 returns void language sql security definer set search_path = '' as $$
-  update st_rooms set relay = p_relay where code = p_code and (
-    exists (select 1 from st_player_keys where id = p_id and secret = p_secret) or
-    exists (select 1 from st_room_keys where code = p_code and host_key = p_host_key));
+  update public.st_rooms set relay = p_relay where code = p_code and (
+    exists (select 1 from public.st_player_keys where id = p_id and secret = p_secret) or
+    exists (select 1 from public.st_room_keys where code = p_code and host_key = p_host_key));
 $$;
 
 -- Player ready toggle (secret-checked).
 create or replace function st_set_ready(p_id uuid, p_secret text, p_ready boolean)
 returns void language sql security definer set search_path = '' as $$
-  update st_players set ready = p_ready
+  update public.st_players set ready = p_ready
    where id = p_id
-     and exists (select 1 from st_player_keys where id = p_id and secret = p_secret);
+     and exists (select 1 from public.st_player_keys where id = p_id and secret = p_secret);
 $$;
 
 alter table st_players replica identity full;
