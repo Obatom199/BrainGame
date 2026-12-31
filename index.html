@@ -487,6 +487,9 @@ const BRAIN = `<svg class="brain" viewBox="0 0 130 104" xmlns="http://www.w3.org
 /* ====================== backends ====================== */
 const wantSB = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY) && !params.has("demo");
 const useSB = wantSB && !!window.supabase;
+/* hostKey proves room ownership to the database; it is set when the host
+creates or re-enters a room and checked by st_update_room and friends. */
+let hostKey = null;
 
 const SB = (() => {
   const sb = useSB ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
@@ -494,13 +497,15 @@ const SB = (() => {
   return {
     async init() { const t0 = Date.now(); const ms = ck(await sb.rpc("st_server_time")); const t1 = Date.now(); offset = Number(ms) - (t0 + t1) / 2; },
     async stats() { const a = await sb.from("st_rooms").select("code", { count: "exact", head: true }), b = await sb.from("st_players").select("id", { count: "exact", head: true }); return { rooms: a.count || 0, players: b.count || 0 }; },
-    async createRoom(code, seed) { ck(await sb.from("st_rooms").insert({ code, seed })); },
+    async createRoom(code, seed, key) { hostKey = key; ck(await sb.rpc("st_create_room", { p_code: code, p_seed: seed, p_host_key: key })); },
     async getRoom(code) { return ck(await sb.from("st_rooms").select("*").eq("code", code).maybeSingle()); },
-    async updateRoom(code, patch) { ck(await sb.from("st_rooms").update(patch).eq("code", code)); },
+    async updateRoom(code, patch) { ck(await sb.rpc("st_update_room", { p_code: code, p_host_key: hostKey, p_patch: patch })); },
     async listPlayers(code) { return ck(await sb.from("st_players").select("*").eq("room_code", code)) || []; },
-    async upsertPlayer(p) { ck(await sb.from("st_players").upsert(p)); },
-    async updatePlayer(id, patch) { ck(await sb.from("st_players").update(patch).eq("id", id)); },
-    async resetPlayers(code, clearReady) { const p = { found: 0, mistakes: 0, finished_ms: null }; if (clearReady) p.ready = false; ck(await sb.from("st_players").update(p).eq("room_code", code)); },
+    async savePlayer(p) { ck(await sb.rpc("st_save_player", { p_id: p.id, p_secret: p.secret, p_room: p.room_code, p_name: p.name, p_avatar: p.avatar, p_found: p.found, p_mistakes: p.mistakes, p_finished_ms: p.finished_ms })); },
+    async setReady(id, secret, ready) { ck(await sb.rpc("st_set_ready", { p_id: id, p_secret: secret, p_ready: ready })); },
+    async hostAdjust(code, id, delta) { ck(await sb.rpc("st_host_adjust", { p_code: code, p_host_key: hostKey, p_player: id, p_delta: delta })); },
+async hostReset(code, clearReady) { ck(await sb.rpc("st_host_reset", { p_code: code, p_host_key: hostKey, p_clear_ready: !!clearReady })); },
+async relayWrite(code, id, secret, relay) { ck(await sb.rpc("st_relay_write", { p_code: code, p_id: id, p_secret: secret, p_host_key: hostKey, p_relay: relay })); },
     onChange(code, cb) {
       const ch = sb.channel("room-" + code)
         .on("postgres_changes", { event: "*", schema: "public", table: "st_rooms", filter: "code=eq." + code }, cb)
@@ -520,13 +525,15 @@ const Demo = (() => {
   return {
     async init() {},
     async stats() { return null; },
-    async createRoom(code, seed) { const d = load(); if (d.rooms[code]) throw new Error("exists"); d.rooms[code] = { code, seed, status: "lobby", start_at: null, duration: 25, game: "schulte", category: null }; save(d); },
+    async createRoom(code, seed, key) { const d = load(); if (d.rooms[code]) throw new Error("exists"); d.rooms[code] = { code, seed, status: "lobby", start_at: null, duration: 25, game: "schulte", category: null, host_key: key }; save(d); },
     async getRoom(code) { return load().rooms[code] || null; },
     async updateRoom(code, patch) { const d = load(); if (d.rooms[code]) Object.assign(d.rooms[code], patch); save(d); },
     async listPlayers(code) { return Object.values(load().players).filter(p => p.room_code === code); },
-    async upsertPlayer(p) { const d = load(); d.players[p.id] = Object.assign({ ready: false, avatar: "🧠" }, d.players[p.id] || {}, p); save(d); },
-    async updatePlayer(id, patch) { const d = load(); if (d.players[id]) Object.assign(d.players[id], patch); save(d); },
-    async resetPlayers(code, clearReady) { const d = load(); Object.values(d.players).forEach(p => { if (p.room_code === code) { p.found = 0; p.mistakes = 0; p.finished_ms = null; if (clearReady) p.ready = false; } }); save(d); },
+    async savePlayer(p) { const d = load(); const { secret, ...row } = p; d.players[p.id] = Object.assign({ ready: false, avatar: "🧠" }, d.players[p.id] || {}, row); save(d); },
+    async setReady(id, secret, ready) { const d = load(); if (d.players[id]) d.players[id].ready = !!ready; save(d); },
+    async hostAdjust(code, id, delta) { const d = load(); const p = d.players[id]; if (p && p.room_code === code) p.mistakes = Math.max(0, (p.mistakes || 0) + delta); save(d); },
+async hostReset(code, clearReady) { const d = load(); Object.values(d.players).forEach(p => { if (p.room_code === code) { p.found = 0; p.mistakes = 0; p.finished_ms = null; if (clearReady) p.ready = false; } }); save(d); },
+async relayWrite(code, id, secret, relay) { const d = load(); if (d.rooms[code]) d.rooms[code].relay = relay; save(d); },
     onChange(code, cb) { listeners.add(cb); return () => listeners.delete(cb); }
   };
 })();
@@ -613,8 +620,8 @@ const routeSpec = (L, lv) => [{ cols: 3, rows: Math.min(3 + Math.floor(lv / 2), 
 const _pzMemo = new Map();
 const rlPuzzle = (seed, k, L) => { const key = seed + "|" + k + "|" + L; if (!_pzMemo.has(key)) { const sp = routeSpec(L, k); _pzMemo.set(key, routePuzzle(R(seed * 7 + k * 131, 0), sp.cols, sp.rows, sp.holes)); if (_pzMemo.size > 40) _pzMemo.delete(_pzMemo.keys().next().value); } return _pzMemo.get(key); };
 const rlCfg = L => ({ MAXS: [3, 3, 2][L], TURN: [40, 35, 30][L] * 1000 });
-/* One board per turn. The room's category text holds seed|board|failedFlag|route so everyone watches the mover live, with no database change. */
-const rlParse = room => { const a = String((room && room.category) || "").split("|"); if (a.length < 4 || a[0] !== String(room.seed)) return { k: 1, m: 0, route: null }; return { k: Math.max(1, +a[1] || 1), m: +a[2] || 0, route: a[3] ? a[3].split(",").map(Number) : null }; };
+/* One board per turn. The room's relay column holds seed|board|failedFlag|route so everyone watches the mover live. */
+const rlParse = room => { const a = String((room && room.relay) || "").split("|"); if (a.length < 4 || a[0] !== String(room.seed)) return { k: 1, m: 0, route: null }; return { k: Math.max(1, +a[1] || 1), m: +a[2] || 0, route: a[3] ? a[3].split(",").map(Number) : null }; };
 const rlEnc = (room, k, m, route) => `${room.seed}|${k}|${m}|${route ? route.join(",") : ""}`;
 const rlOrder = (players, me) => { const list = (players || []).map(p => me && p.id === me.id ? { ...p, found: me.found, mistakes: me.mistakes } : p); if (me && !list.some(p => p.id === me.id)) list.push(me); return list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); };
 const rlStrikes = order => order.reduce((t, p) => t + (p.mistakes || 0), 0);
@@ -742,6 +749,7 @@ const cupPlan = (seed, round, L) => {
   return { n, ball, steps, slotOf: slotOfCup.slice(), endSlot: slotOfCup[ball], home };
 };
 
+const REACT_RN = [5, 6, 7];
 const GAMES = {
   schulte: { icon: "🔢", c: ["#ff8a00", "#ff3d77"], name: "Schulte Table", blurb: "Find 1 to 25 in order", hint: "FIND 1 TO 25, IN ORDER", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, false) },
   reverse: { icon: "🔃", c: ["#7f5cff", "#ff4fd8"], name: "Reverse Schulte", blurb: "Find 25 down to 1", hint: "FIND 25 DOWN TO 1", dur: 25, penalty: 2000, barMax: 25, stat: p => `${p.found}/25`, time: sec1, mount: (el, c) => numGrid(el, c, true) },
@@ -830,7 +838,7 @@ const GAMES = {
       const later = (fn, ms) => timers.push(setTimeout(fn, ms));
       const me = () => ({ id: P.id, name: P.name, avatar: P.avatar, found: c.s.score, mistakes: c.s.mistakes });
       const state = () => { const r = rlParse(P.room), puz = rlPuzzle(c.seed, r.k, c.lvl), order = rlOrder(P.players, me()); return { k: r.k, f: r.m, puz, route: r.route || [puz.start], order, strikes: rlStrikes(order), turn: order[(r.k - 1) % Math.max(1, order.length)] }; };
-      const write = (k, f, route) => { const cat = rlEnc(P.room, k, f, route); P.room.category = cat; if (!P.solo) DB.updateRoom(P.code, { category: cat }).catch(console.error); };
+      const write = (k, f, route) => { const cat = rlEnc(P.room, k, f, route); P.room.relay = cat; if (!P.solo) DB.relayWrite(P.code, P.id, P.secret, cat).catch(console.error); };
       const X = i => (i % pz.cols) * 100 + 50, Y = i => Math.floor(i / pz.cols) * 100 + 50;
       const paintMine = () => { pb.paint(vis); if (tip && vis.length) pb.B.svg.querySelector("polyline").setAttribute("points", vis.map(i => `${X(i)},${Y(i)}`).join(" ") + ` ${tip.x},${tip.y}`); };
       function ensureBoard(k, puz) {
@@ -1067,9 +1075,9 @@ const GAMES = {
       next();
     } },
 
-  reaction: { icon: "⚡", c: ["#16c25a", "#d4c800"], name: "Reaction Time", blurb: "Tap the instant it turns green", hint: "WAIT FOR GREEN, THEN TAP", dur: 40, penalty: 400, barMax: 5, stat: p => `${p.found}/5 rounds`, time: ms => Math.round(ms / 5) + "ms avg",
+  reaction: { icon: "⚡", c: ["#16c25a", "#d4c800"], name: "Reaction Time", blurb: "Tap the instant it turns green", hint: "WAIT FOR GREEN, THEN TAP", dur: 40, penalty: 400, barMax: REACT_RN[0], stat: p => `${p.found}/${REACT_RN[0]} rounds`, time: ms => Math.round(ms / REACT_RN[0]) + "ms avg",
     mount(el, c) {
-      const L = c.lvl, RN = [5, 6, 7][L];
+      const L = c.lvl, RN = REACT_RN[L];
       let round = c.s.score, attempt = 0, total = 0, t0 = 0, state = "wait", timer = null, ftimer = null;
       el.innerHTML = `<button class="pad" id="pd"></button><div class="msg" id="rm" style="margin-top:12px"></div>`;
       const pad = el.querySelector("#pd"), rm = el.querySelector("#rm");
@@ -1109,7 +1117,7 @@ const LEVELS = {
   odd: [null, { dur: 35, blurb: "Subtler shades, bigger grid" }, { dur: 40, blurb: "Very subtle shades, huge grid" }],
   seq: [null, { dur: 50, blurb: "Every pattern type from the start" }, { dur: 55, blurb: "Trickier patterns, close answers" }],
   word: [null, { dur: 60, blurb: "Longer words (6 letters or more)" }, { dur: 75, blurb: "Long words (7+), no skipping" }],
-  reaction: [null, { dur: 50, barMax: 6, stat: p => `${p.found}/6 rounds`, time: ms => Math.round(ms / 6) + "ms avg", blurb: "6 rounds, less predictable" }, { dur: 60, barMax: 7, stat: p => `${p.found}/7 rounds`, time: ms => Math.round(ms / 7) + "ms avg", blurb: "7 rounds with fake-outs", hint: "WAIT FOR GREEN. IGNORE THE FAKE-OUTS" }]
+  reaction: [null, { dur: 50, barMax: REACT_RN[1], stat: p => `${p.found}/${REACT_RN[1]} rounds`, time: ms => Math.round(ms / REACT_RN[1]) + "ms avg", blurb: "6 rounds, less predictable" }, { dur: 60, barMax: REACT_RN[2], stat: p => `${p.found}/${REACT_RN[2]} rounds`, time: ms => Math.round(ms / REACT_RN[2]) + "ms avg", blurb: "7 rounds with fake-outs", hint: "WAIT FOR GREEN. IGNORE THE FAKE-OUTS" }]
 };
 Object.keys(GAMES).forEach(k => { GAMES[k].key = k; });
 const MARK = 21;
@@ -1337,19 +1345,18 @@ async function doJoin(avatar) {
     const room = await DB.getRoom(code);
     if (!room) return err("Room not found. Check the code.");
     const players = await DB.listPlayers(code), prev = saved.get(code);
-    const id = prev && prev.name.toLowerCase() === name.toLowerCase() ? prev.id : null;
+    const id = prev && prev.secret && prev.name.toLowerCase() === name.toLowerCase() ? prev.id : null;
     if (players.find(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== id)) return err("That name is taken in this room. Add an initial.");
-    const pid = id || uuid();
-    if (!id) await DB.upsertPlayer({ id: pid, room_code: code, name, avatar, found: 0, mistakes: 0, finished_ms: null, ready: false });
-    else await DB.updatePlayer(pid, { avatar });
-    saved.set(code, { id: pid, name }); LS.set("bg-name", name);
-    startPlayer(code, pid, name, avatar);
+    const pid = id || uuid(), secret = (id && prev.secret) || uuid();
+    await DB.savePlayer({ id: pid, secret, room_code: code, name, avatar, found: 0, mistakes: 0, finished_ms: null });
+        saved.set(code, { id: pid, name, secret }); LS.set("bg-name", name);
+    startPlayer(code, pid, name, avatar, secret);
   } catch (e) { console.error(e); err("Could not connect. Try again."); }
 }
 
 let P = null;
-function startPlayer(code, id, name, avatar) {
-  P = { code, id, name, avatar, room: null, players: [], g: null, pushT: null, lastCd: null, lastSec: null, ctx: null };
+function startPlayer(code, id, name, avatar, secret) {
+  P = { code, id, name, avatar, secret, room: null, players: [], g: null, pushT: null, lastCd: null, lastSec: null, ctx: null };
   P.unwatch = watch(code, (room, players) => { P.room = room; P.players = players; playerTick(); });
   P.iv = setInterval(playerTick, 100);
   view("p-load", `<div class="card"><h2>Joining…</h2></div>`);
@@ -1381,7 +1388,7 @@ function showWaiting() {
     <button class="btn" id="rd">I'm ready</button>
     <p class="small"><span id="wc">1</span> players · <span id="wr">0</span> ready</p></div>`, () => {
       $("#wa").textContent = P.avatar; $("#wn").textContent = P.name;
-      $("#rd").onclick = () => { const m = P.players.find(p => p.id === P.id); const v = !(m && m.ready); if (m) m.ready = v; DB.updatePlayer(P.id, { ready: v }).catch(console.error); Snd.soft(); showWaiting(); };
+      $("#rd").onclick = () => { const m = P.players.find(p => p.id === P.id); const v = !(m && m.ready); if (m) m.ready = v; DB.setReady(P.id, P.secret, v).catch(console.error); Snd.soft(); showWaiting(); };
     });
   setHTML("#gs", `<div class="small">NEXT GAME</div>${gBadge(G, "gbadge lg")}<b>${esc(G.name)}</b> ${lvTag(G.lvl)}<div class="sub">${esc(G.blurb)}</div>${r.game === "word" ? `<div class="gold" style="font-weight:900;margin-top:4px">${esc(catLabel(r.category))}</div>` : ""}`);
   const b = $("#rd"); if (b) { b.textContent = rdy ? "Ready ✓ (tap to undo)" : "I'm ready"; b.classList.toggle("ghost", rdy); }
@@ -1440,8 +1447,8 @@ function showPlay(t) {
 function push(immediate) {
   if (P.solo) return;
   clearTimeout(P.pushT);
-  const send = () => DB.upsertPlayer({ id: P.id, room_code: P.code, name: P.name, avatar: P.avatar, found: P.g.score, mistakes: P.g.mistakes, finished_ms: P.g.finishedMs }).catch(console.error);
-  if (immediate) send(); else P.pushT = setTimeout(send, 120);
+  const send = () => DB.savePlayer({ id: P.id, secret: P.secret, room_code: P.code, name: P.name, avatar: P.avatar, found: P.g.score, mistakes: P.g.mistakes, finished_ms: P.g.finishedMs }).catch(console.error);
+  if (immediate) send(); else P.pushT = setTimeout(send, 400);
 }
 
 function showResult() {
@@ -1491,7 +1498,7 @@ let H = null;
 async function startHost() {
   view("h-load", `<div class="card"><h2>Loading…</h2></div>`);
   const code = LS.get("bg-host-room");
-  if (code) { try { if (await DB.getRoom(code)) return enterHost(code); } catch {} }
+  if (code && LS.get("bg-host-key-" + code)) { try { if (await DB.getRoom(code)) return enterHost(code); } catch {} }
   showHostSetup();
 }
 function showHostSetup(msg) {
@@ -1504,12 +1511,13 @@ async function createRoom() {
   Snd.unlock(); $("#mk").disabled = true;
   for (let i = 0; i < 6; i++) {
     const code = randomCode();
-    try { await DB.createRoom(code, newSeed()); LS.set("bg-host-room", code); return enterHost(code); }
+    try { const key = uuid(); await DB.createRoom(code, newSeed(), key); LS.set("bg-host-key-" + code, key); LS.set("bg-host-room", code); return enterHost(code); }
     catch (e) { console.error(e); if (i === 5) { $("#mk").disabled = false; setText("#err", "Could not create a room. Check the Supabase setup."); } }
   }
 }
 function enterHost(code) {
-  H = { code, room: null, players: [], finalizing: false, lastCd: null, lastSec: null };
+  hostKey = LS.get("bg-host-key-" + code);
+H = { code, room: null, players: [], finalizing: false, lastCd: null, lastSec: null };
   H.unwatch = watch(code, (room, players) => { H.room = room; H.players = players; hostTick(); });
   H.iv = setInterval(hostTick, 100);
 }
@@ -1535,11 +1543,11 @@ async function startRound() {
   const r = H.room, id = r.game || "schulte", lv = hostLevel(), G = leveled(GAMES[id], lv), dd = +params.get("dur") || 0;
   $("#start").disabled = true;
   try {
-    await DB.resetPlayers(H.code, false);
+    await DB.hostReset(H.code, false);
     await DB.updateRoom(H.code, { status: "playing", start_at: now() + LEAD_MS, duration: dd || G.dur, seed: seedFor(lv), game: id, category: id === "word" ? (r.category || "words") : null });
   } catch (e) { console.error(e); }
 }
-async function backToLobby() { try { await DB.resetPlayers(H.code, true); await DB.updateRoom(H.code, { status: "lobby", start_at: null }); } catch (e) { console.error(e); } }
+async function backToLobby() { try { await DB.hostReset(H.code, true); await DB.updateRoom(H.code, { status: "lobby", start_at: null }); } catch (e) { console.error(e); } }
 
 function hostLobby() {
   const r = H.room;
@@ -1607,7 +1615,7 @@ function hostRelay(r, G) {
   // stalled turn (phone closed): the host records a strike and moves on to the next board
   const sig = pr.k + ":" + route.length + ":" + r.seed;
   if (!H.rp || H.rp.sig !== sig) H.rp = { sig, at: now_ };
-  else if (now_ - H.rp.at > cfg.TURN + 10000 && turn && strikes < cfg.MAXS) { H.rp.at = now_; const cat = rlEnc(r, pr.k + 1, 1, null); r.category = cat; DB.updateRoom(H.code, { category: cat }).catch(console.error); DB.updatePlayer(turn.id, { mistakes: (turn.mistakes || 0) + 1 }).catch(console.error); }
+  else if (now_ - H.rp.at > cfg.TURN + 10000 && turn && strikes < cfg.MAXS) { H.rp.at = now_; const cat = rlEnc(r, pr.k + 1, 1, null); r.relay = cat; DB.relayWrite(H.code, null, null, cat).catch(console.error); DB.hostAdjust(H.code, turn.id, 1).catch(console.error); }
 }
 function hostPlaying(t) {
   const r = H.room, G = gameOf(r), dur = r.duration || 25; paintGame(G);
@@ -1635,7 +1643,7 @@ function hostFinished() {
       const order = [1, 0, 2].filter(i => top[i]);
       pod.innerHTML = order.map(i => { const p = top[i]; return `<div class="pcol" data-i="${i}"><div class="crown">${i === 0 ? "👑" : ""}</div><div class="pav"></div><div class="pnm"></div><div class="pst"></div><div class="pbase" style="height:${heights[i]}px;background:${medal[i]}">${i + 1}</div></div>`; }).join("");
       order.forEach(i => { const col = pod.querySelector(`[data-i="${i}"]`), p = top[i]; col.querySelector(".pav").textContent = p.avatar || "🧠"; col.querySelector(".pnm").textContent = p.name; col.querySelector(".pst").textContent = statText(p, G); });
-      const dr = $("#dr"); let dots = 0; dr.textContent = "Drumroll"; const di = setInterval(() => { dr.textContent = "Drumroll" + ".".repeat(++dots % 4); }, 300); Snd.drumStart();
+      const dr = $("#dr"); let dots = 0; dr.textContent = "Drumroll"; const di = setInterval(() => { if (!document.body.contains(dr)) { clearInterval(di); Snd.drumStop(); return; } dr.textContent = "Drumroll" + ".".repeat(++dots % 4); }, 300); Snd.drumStart();
       const show = (i, delay, last) => setTimeout(() => { const col = pod.querySelector(`[data-i="${i}"]`); if (!col) return; col.classList.add("show"); if (last) { clearInterval(di); Snd.drumStop(); dr.textContent = "Winner: " + top[0].name; Snd.win(); confetti(); const lb = $("#lb"); if (lb) lb.classList.add("show"); } else Snd.reveal(); }, delay);
       let d = 1800; if (top[2]) { show(2, d); d += 900; } if (top[1]) { show(1, d); d += 900; } show(0, d + 400, true);
     });
@@ -1644,7 +1652,7 @@ function hostFinished() {
 async function startRoundFrom() {
   const r = H.room, id = r.game || "schulte", lv = lvlOf(r.seed), G = leveled(GAMES[id], lv), dd = +params.get("dur") || 0;
   try {
-    await DB.resetPlayers(H.code, false);
+    await DB.hostReset(H.code, false);
     await DB.updateRoom(H.code, { status: "playing", start_at: now() + LEAD_MS, duration: dd || G.dur, seed: seedFor(lv) });
   } catch (e) { console.error(e); }
 }

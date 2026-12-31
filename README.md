@@ -16,6 +16,7 @@ Schulte Table, Reverse Schulte, Number Orbit (find 1 to 40 among 60), Memory Gri
 ## Notes
 
 - Backend is Supabase (tables prefixed `st_`, see `schema.sql`).
+- `schema.sql` is security version 2: writes only go through server functions that check a host key or player secret. Apply it to the Supabase project before deploying the new `index.html`. Rooms created before the upgrade have no keys, so recreate them after applying.
 - `schulte-classic.html` is the original single-game version.
 - Add `?demo=1` to test without Supabase (works across tabs of one browser only).
 - Add `&dur=10` to the host link to shorten rounds while testing.

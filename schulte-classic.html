@@ -117,6 +117,7 @@ const now = () => Date.now() + offset;
 
 /* ---------- backends ---------- */
 const useSB = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY && window.supabase) && !params.has("demo");
+let hostKey = null;
 
 const SB = (() => {
   const sb = useSB ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY) : null;
@@ -128,12 +129,12 @@ const SB = (() => {
       const t1 = Date.now();
       offset = Number(ms) - (t0 + t1) / 2;
     },
-    async createRoom(code, seed) { ck(await sb.from("st_rooms").insert({ code, seed })); },
+    async createRoom(code, seed, key) { hostKey = key; ck(await sb.rpc("st_create_room", { p_code: code, p_seed: seed, p_host_key: key })); },
     async getRoom(code) { return ck(await sb.from("st_rooms").select("*").eq("code", code).maybeSingle()); },
-    async updateRoom(code, patch) { ck(await sb.from("st_rooms").update(patch).eq("code", code)); },
+    async updateRoom(code, patch) { ck(await sb.rpc("st_update_room", { p_code: code, p_host_key: hostKey, p_patch: patch })); },
     async listPlayers(code) { return ck(await sb.from("st_players").select("*").eq("room_code", code)) || []; },
-    async upsertPlayer(p) { ck(await sb.from("st_players").upsert(p)); },
-    async resetPlayers(code) { ck(await sb.from("st_players").update({ found: 0, mistakes: 0, finished_ms: null }).eq("room_code", code)); },
+    async upsertPlayer(p) { ck(await sb.rpc("st_save_player", { p_id: p.id, p_secret: p.secret, p_room: p.room_code, p_name: p.name, p_avatar: p.avatar || "🧠", p_found: p.found, p_mistakes: p.mistakes, p_finished_ms: p.finished_ms })); },
+    async resetPlayers(code) { ck(await sb.rpc("st_host_reset", { p_code: code, p_host_key: hostKey, p_clear_ready: false })); },
     onChange(code, cb) {
       const ch = sb.channel("room-" + code)
         .on("postgres_changes", { event: "*", schema: "public", table: "st_rooms", filter: "code=eq." + code }, cb)
@@ -152,11 +153,11 @@ const Demo = (() => {
   if (bc) bc.onmessage = () => listeners.forEach(f => f());
   return {
     async init() {},
-    async createRoom(code, seed) { const d = load(); if (d.rooms[code]) throw new Error("exists"); d.rooms[code] = { code, seed, status: "lobby", start_at: null, duration: DURATION }; save(d); },
+    async createRoom(code, seed, key) { const d = load(); if (d.rooms[code]) throw new Error("exists"); d.rooms[code] = { code, seed, status: "lobby", start_at: null, duration: DURATION, host_key: key }; save(d); },
     async getRoom(code) { return load().rooms[code] || null; },
     async updateRoom(code, patch) { const d = load(); if (d.rooms[code]) Object.assign(d.rooms[code], patch); save(d); },
     async listPlayers(code) { return Object.values(load().players).filter(p => p.room_code === code); },
-    async upsertPlayer(p) { const d = load(); d.players[p.id] = Object.assign(d.players[p.id] || {}, p); save(d); },
+    async upsertPlayer(p) { const d = load(); const { secret, ...row } = p; d.players[p.id] = Object.assign(d.players[p.id] || {}, row); save(d); },
     async resetPlayers(code) { const d = load(); Object.values(d.players).forEach(p => { if (p.room_code === code) { p.found = 0; p.mistakes = 0; p.finished_ms = null; } }); save(d); },
     onChange(code, cb) { listeners.add(cb); return () => listeners.delete(cb); }
   };
@@ -279,19 +280,19 @@ async function doJoin() {
     if (!room) return err("Room not found. Check the code.");
     const players = await DB.listPlayers(code);
     const prev = saved.get(code);
-    const id = prev && prev.name.toLowerCase() === name.toLowerCase() ? prev.id : null;
+    const id = prev && prev.secret && prev.name.toLowerCase() === name.toLowerCase() ? prev.id : null;
     if (players.find(p => p.name.toLowerCase() === name.toLowerCase() && p.id !== id)) return err("That name is taken in this room. Add an initial.");
-    const pid = id || uuid();
-    if (!id) await DB.upsertPlayer({ id: pid, room_code: code, name, found: 0, mistakes: 0, finished_ms: null });
-    saved.set(code, { id: pid, name });
+    const pid = id || uuid(), secret = (id && prev.secret) || uuid();
+    await DB.upsertPlayer({ id: pid, secret, room_code: code, name, found: 0, mistakes: 0, finished_ms: null });
+    saved.set(code, { id: pid, name, secret });
     try { localStorage.setItem("schulte-name", name); } catch {}
-    startPlayer(code, pid, name);
+    startPlayer(code, pid, name, secret);
   } catch (e) { console.error(e); err("Could not connect. Try again."); }
 }
 
 let P = null;
-function startPlayer(code, id, name) {
-  P = { code, id, name, room: null, players: [], g: null, pushT: null };
+function startPlayer(code, id, name, secret) {
+  P = { code, id, name, secret, room: null, players: [], g: null, pushT: null };
   P.unwatch = watch(code, (room, players) => { P.room = room; P.players = players; playerTick(); });
   P.iv = setInterval(playerTick, 100);
   view("p-load", `<div class="card"><h2>Joining…</h2></div>`);
@@ -364,7 +365,7 @@ function tap(n, el) {
 }
 function push(immediate) {
   clearTimeout(P.pushT);
-  const send = () => DB.upsertPlayer({ id: P.id, room_code: P.code, name: P.name, found: P.g.target - 1, mistakes: P.g.mistakes, finished_ms: P.g.finishedMs }).catch(console.error);
+  const send = () => DB.upsertPlayer({ id: P.id, secret: P.secret, room_code: P.code, name: P.name, found: P.g.target - 1, mistakes: P.g.mistakes, finished_ms: P.g.finishedMs }).catch(console.error);
   if (immediate) send(); else P.pushT = setTimeout(send, 120);
 }
 function showResult() {
@@ -387,7 +388,7 @@ let H = null;
 async function startHost() {
   view("h-load", `<div class="card"><h2>Loading…</h2></div>`);
   const code = (() => { try { return localStorage.getItem("schulte-host-room"); } catch { return null; } })();
-  if (code) { try { if (await DB.getRoom(code)) return enterHost(code); } catch {} }
+  if (code && (() => { try { return localStorage.getItem("schulte-host-key-" + code); } catch { return null; } })()) { try { if (await DB.getRoom(code)) return enterHost(code); } catch {} }
   showHostSetup();
 }
 function showHostSetup(msg) {
@@ -401,12 +402,13 @@ async function createRoom() {
   $("#mk").disabled = true;
   for (let i = 0; i < 6; i++) {
     const code = randomCode();
-    try { await DB.createRoom(code, newSeed()); try { localStorage.setItem("schulte-host-room", code); } catch {} return enterHost(code); }
+    try { const key = uuid(); await DB.createRoom(code, newSeed(), key); try { localStorage.setItem("schulte-host-key-" + code, key); localStorage.setItem("schulte-host-room", code); } catch {} return enterHost(code); }
     catch (e) { console.error(e); if (i === 5) { $("#mk").disabled = false; setText("#err", "Could not create a room. Check the Supabase setup."); } }
   }
 }
 function enterHost(code) {
-  H = { code, room: null, players: [], finalizing: false, doneSeed: null };
+  hostKey = (() => { try { return localStorage.getItem("schulte-host-key-" + code); } catch { return null; } })();
+H = { code, room: null, players: [], finalizing: false, doneSeed: null };
   H.unwatch = watch(code, (room, players) => { H.room = room; H.players = players; hostTick(); });
   H.iv = setInterval(hostTick, 100);
 }
